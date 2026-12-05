@@ -55,25 +55,48 @@ function bindEditor(root){
   const inp=root.querySelector(`input[data-u="${b.dataset.u}"][data-k="${k}"]`);if(inp)inp.value=it[k];updVal(it)});
  root.querySelectorAll('.row input').forEach(n=>{n.onfocus=()=>n.select();n.oninput=()=>{const it=item(n.dataset.u);if(!it)return;const v=parseFloat(n.value);it[n.dataset.k]=isNaN(v)||v<0?0:v;save();updVal(it)};
   n.onblur=()=>{const it=item(n.dataset.u);if(it)n.value=it[n.dataset.k]}})}
-function closeEditor(anim){
+function edCancel(wrap){
+ const h=wrap.getBoundingClientRect().height;wrap.style.height=h+'px';
+ if(edDrive){for(const it of edDrive.items){if(!it.done&&it.anim.effect&&it.anim.effect.target===wrap)it.done=true}}
+ wrap.getAnimations().forEach(a=>a.cancel());return h}
+let edDrive=null;
+function edKick(){
+ if(!edDrive||edDrive.raf)return;
+ const step=now=>{
+  const d=edDrive;d.raf=0;
+  for(const it of d.items){if(it.done)continue;it.anim.currentTime=Math.min(it.ms,now-it.t0);if(it.anim.currentTime>=it.ms){it.done=true;it.ondone&&it.ondone()}}
+  if(d.el&&d.el.isConnected){const drift=d.el.getBoundingClientRect().top-d.top;if(drift)window.scrollTo(window.scrollX,window.scrollY+drift)}
+  if(d.items.some(it=>!it.done))d.raf=requestAnimationFrame(step);else edDrive=null};
+ edDrive.raf=requestAnimationFrame(step)}
+function edGo(wrap,from,to,ms,ondone){
+ const anim=wrap.animate([{height:from+'px'},{height:to+'px'}],{duration:ms,easing:'ease',fill:'forwards'});
+ anim.pause();anim.currentTime=0;
+ if(!edDrive)edDrive={items:[],el:null,top:0,raf:0};
+ edDrive.items.push({anim,t0:performance.now(),ms,ondone,done:false});edKick();return anim}
+function holdAnchor(el,top){if(!edDrive)edDrive={items:[],el:null,top:0,raf:0};edDrive.el=el;edDrive.top=top;edKick()}
+function closeEditor(){
  const uid=openEd;openEd=null;const block=uid&&document.querySelector(`.exblock[data-block="${uid}"]`);if(!block)return;
  const wrap=block.querySelector('.exed-wrap'),link=block.querySelector('.vlink');
  if(link){link.classList.remove('open');link.setAttribute('aria-expanded','false')}
- block.classList.remove('open');
- const finish=()=>{if(wrap){wrap.getAnimations().forEach(a=>a.cancel());wrap.style.height='';wrap.innerHTML=''}};
- if(!anim||!wrap){finish();return}
- const h=wrap.offsetHeight;wrap.style.height=h+'px';
- const a=wrap.animate([{height:h+'px'},{height:'0px'}],{duration:200,easing:'ease',fill:'forwards'});a.onfinish=finish}
+ block.classList.remove('open');if(!wrap)return;
+ const finish=()=>{if(openEd===uid)return;edCancel(wrap);wrap.style.height='';wrap.innerHTML=''};
+ const h=edCancel(wrap);if(h<1){finish();return}
+ edGo(wrap,h,0,200,finish)}
 function openEditor(uid){
  const it=sess.items.find(x=>x.uid===uid),block=document.querySelector(`.exblock[data-block="${uid}"]`);if(!it||!block)return;
  const wrap=block.querySelector('.exed-wrap'),link=block.querySelector('.vlink');
- wrap.getAnimations().forEach(a=>a.cancel());wrap.style.height='auto';wrap.innerHTML=`<div class="exed">${editorHtml(it)}</div>`;bindEditor(wrap);
+ const from=edCancel(wrap);
+ if(!wrap.querySelector('.exed')){wrap.innerHTML=`<div class="exed">${editorHtml(it)}</div>`;bindEditor(wrap)}
  if(link){link.classList.add('open');link.setAttribute('aria-expanded','true')}
  block.classList.add('open');openEd=uid;
- const h=wrap.scrollHeight;wrap.style.height='0px';void wrap.offsetHeight;
- const a=wrap.animate([{height:'0px'},{height:h+'px'}],{duration:220,easing:'ease',fill:'forwards'});
- a.onfinish=()=>{if(openEd===uid){a.cancel();wrap.style.height='auto'}}}
-function toggleEditor(uid){if(openEd===uid){closeEditor(true);return}closeEditor(false);openEditor(uid)}
+ wrap.style.height='auto';const h=wrap.scrollHeight;wrap.style.height=from+'px';void wrap.offsetHeight;
+ edGo(wrap,from,h,220,()=>{if(openEd===uid){edCancel(wrap);wrap.style.height='auto'}})}
+// iOS Safari has no CSS overflow-anchor; keep the tapped row on-screen while another editor collapses above it.
+function toggleEditor(uid){
+ if(openEd===uid){closeEditor();return}
+ const block=document.querySelector(`.exblock[data-block="${uid}"]`);
+ const top=block?block.getBoundingClientRect().top:null;
+ closeEditor();openEditor(uid);if(block&&top!=null)holdAnchor(block,top)}
 function render(){endDrag();openEd=null;
 
  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
