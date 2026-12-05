@@ -8,7 +8,7 @@ const toD=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
 const addDays=(s,n)=>{const d=toD(s);d.setDate(d.getDate()+n);return ymd(d)};
 const pretty=s=>toD(s).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
 const MAXBACK=30;
-let formGroup=null;let last=LS('last')||{},hist=LS('hist')||[],days=LS('days')||{},sess=null,lastToday=null,view='log',summary=null,editing=null;
+let formGroup=null;let last=LS('last')||{},hist=LS('hist')||[],days=LS('days')||{},sess=null,lastToday=null,view='log',summary=null,editing=null,openEd=null;
 // ---- Migration from v1 (single 'sess', history keyed by timestamp)
 hist.forEach(h=>{if(!h.day)h.day=ymd(new Date(h.date||Date.now()))});
 (()=>{const old=LS('sess');if(old){const t=today();if(!days[t]&&(old.items&&old.items.length||old.notes))days[t]={date:t,items:old.items||[],notes:old.notes||''};localStorage.removeItem('sess')}})();
@@ -31,7 +31,8 @@ function defaults(ex){const names=[ex.name,...(ex.aliases||[])],cur=sess?sess.da
  if(!v)v=last[ex.name];return {...typeDef(ex.type),...(v||{})}}
 function fmtLine(it){const s=it.sets;
  if(it.type==='t')return `${it.name}: ${s} x ${it.secs}s`;
- if(it.type==='bw')return `${it.name}: ${s} x ${it.reps}`+(it.weight>0?` @ +${it.weight} lb`:' (bodyweight)');
+ if(!(it.weight>0))return `${it.name}: ${s} x ${it.reps} (bodyweight)`;
+ if(it.type==='bw')return `${it.name}: ${s} x ${it.reps} @ +${it.weight} lb`;
  return `${it.name}: ${s} x ${it.reps} @ ${it.weight} lb`}
 function fmtDate(d){return new Date(d).toLocaleDateString('en-US',{weekday:'short',year:'numeric',month:'short',day:'numeric'})}
 function buildSummary(s){let t=`Workout - ${fmtDate(s.day?toD(s.day):s.date)}\n\n`+s.items.map(i=>'- '+fmtLine(i)).join('\n');if(s.notes.trim())t+=`\n\nNotes: ${s.notes.trim()}`;return t}
@@ -41,10 +42,40 @@ function addToSess(id,el){const ex=lib.find(e=>e.id===id);if(!ex)return;
  const y=window.scrollY;sess.items.push({uid:uid(),name:ex.name,type:ex.type,...defaults(ex)});save();view='log';render();
  window.scrollTo(0,y);requestAnimationFrame(()=>window.scrollTo(0,y))}
 function shortVals(it){if(it.type==='t')return `${it.sets}x${it.secs}s`;
- if(it.type==='bw')return `${it.sets}x${it.reps} `+(it.weight>0?`+${it.weight} lb`:'bodyweight');return `${it.sets}x${it.reps} ${it.weight} lb`}
+ const w=it.weight>0?(it.type==='bw'?`+${it.weight} lb`:`${it.weight} lb`):'bodyweight';
+ return `${it.sets}x${it.reps} ${w}`}
 function updVal(it){document.querySelectorAll('.ex [data-val]').forEach(n=>{if(n.dataset.val===it.name)n.textContent=shortVals(it)})}
 function fields(it){return it.type==='t'?[['sets','Sets',1],['secs','Secs',5]]:[['sets','Sets',1],['reps','Reps',1],['weight',it.type==='bw'?'+lb':'lb',5]]}
-function render(){endDrag();
+function editorHtml(it){return fields(it).map(([k,l,st])=>`<div class="row"><label>${l}</label><button class="step" data-u="${it.uid}" data-k="${k}" data-d="-${st}">−</button><input inputmode="decimal" data-u="${it.uid}" data-k="${k}" value="${it[k]??0}"><button class="step" data-u="${it.uid}" data-k="${k}" data-d="${st}">+</button></div>`).join('')}
+function bindEditor(root){
+ const item=u=>sess.items.find(x=>x.uid===u);
+ // Steppers/inputs update state + the one input in place (no full re-render), so taps never land on a rebuilt/shifted DOM.
+ root.querySelectorAll('.step').forEach(b=>b.onclick=()=>{const it=item(b.dataset.u);if(!it)return;const k=b.dataset.k;
+  it[k]=Math.max(0,Math.round(((+it[k]||0)+ +b.dataset.d)*10)/10);save();
+  const inp=root.querySelector(`input[data-u="${b.dataset.u}"][data-k="${k}"]`);if(inp)inp.value=it[k];updVal(it)});
+ root.querySelectorAll('.row input').forEach(n=>{n.onfocus=()=>n.select();n.oninput=()=>{const it=item(n.dataset.u);if(!it)return;const v=parseFloat(n.value);it[n.dataset.k]=isNaN(v)||v<0?0:v;save();updVal(it)};
+  n.onblur=()=>{const it=item(n.dataset.u);if(it)n.value=it[n.dataset.k]}})}
+function closeEditor(anim){
+ const uid=openEd;openEd=null;const block=uid&&document.querySelector(`.exblock[data-block="${uid}"]`);if(!block)return;
+ const wrap=block.querySelector('.exed-wrap'),link=block.querySelector('.vlink');
+ if(link){link.classList.remove('open');link.setAttribute('aria-expanded','false')}
+ block.classList.remove('open');
+ const finish=()=>{if(wrap){wrap.getAnimations().forEach(a=>a.cancel());wrap.style.height='';wrap.innerHTML=''}};
+ if(!anim||!wrap){finish();return}
+ const h=wrap.offsetHeight;wrap.style.height=h+'px';
+ const a=wrap.animate([{height:h+'px'},{height:'0px'}],{duration:200,easing:'ease',fill:'forwards'});a.onfinish=finish}
+function openEditor(uid){
+ const it=sess.items.find(x=>x.uid===uid),block=document.querySelector(`.exblock[data-block="${uid}"]`);if(!it||!block)return;
+ const wrap=block.querySelector('.exed-wrap'),link=block.querySelector('.vlink');
+ wrap.getAnimations().forEach(a=>a.cancel());wrap.style.height='auto';wrap.innerHTML=`<div class="exed">${editorHtml(it)}</div>`;bindEditor(wrap);
+ if(link){link.classList.add('open');link.setAttribute('aria-expanded','true')}
+ block.classList.add('open');openEd=uid;
+ const h=wrap.scrollHeight;wrap.style.height='0px';void wrap.offsetHeight;
+ const a=wrap.animate([{height:'0px'},{height:h+'px'}],{duration:220,easing:'ease',fill:'forwards'});
+ a.onfinish=()=>{if(openEd===uid){a.cancel();wrap.style.height='auto'}}}
+function toggleEditor(uid){if(openEd===uid){closeEditor(true);return}closeEditor(false);openEditor(uid)}
+function render(){endDrag();openEd=null;
+
  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
  const a=$('#app');
  if(summary){$('#title').textContent='Summary';a.innerHTML=`<div class="card"><pre id="sum">${esc(summary)}</pre>
@@ -57,28 +88,17 @@ function render(){endDrag();
   const c0=completed(sess.date),stt=`<span class="stat ${c0?'ok':'no'}">${c0?'Sent ✓':'Not sent'}</span>`;
   const bar=`<div class="datebar${isT?'':' past'}"><button class="dnav" id="dprev" ${sess.date<=minD?'disabled':''} aria-label="Previous day">‹</button><span class="dlabel">${isT?'Today · ':''}${pretty(sess.date)}</span><button class="dnav" id="dnext" ${isT?'disabled':''} aria-label="Next day">›</button></div>`+
    (isT?(c0?`<div class="todayban">Today ${stt}<span class="muted"> · finishing again updates it</span></div>`:''):`<div class="pastban"><span>Past day: ${pretty(sess.date)}</span>${stt}</div>`);
-  const cards=sess.items.map(it=>`<div class="card" id="card-${it.uid}"><h3><span>${esc(it.name)}</span><button class="x" data-rm="${it.uid}">✕</button></h3>`+
-   fields(it).map(([k,l,st])=>`<div class="row"><label>${l}</label><button class="step" data-u="${it.uid}" data-k="${k}" data-d="-${st}">−</button><input inputmode="decimal" data-u="${it.uid}" data-k="${k}" value="${it[k]??0}"><button class="step" data-u="${it.uid}" data-k="${k}" data-d="${st}">+</button></div>`).join('')+`</div>`).join('');
   let h=bar+`<div class="muted" style="margin:10px 4px">Tap to add:</div>`+lib.map(e=>{const it=sess.items.find(i=>i.name===e.name);return it?
-    `<div class="ex sel" data-add="${esc(e.id)}">${gdot(e.group)}<span class="name">${esc(e.name)}<small><span class="vlink" data-val="${esc(e.name)}" data-go="${it.uid}">${shortVals(it)}</span></small></span><button class="mark unsel" data-unsel="${it.uid}" aria-label="Remove from session">✓</button></div>`:
+    `<div class="exblock" data-block="${it.uid}"><div class="ex sel" data-add="${esc(e.id)}">${gdot(e.group)}<span class="name">${esc(e.name)}<small><span class="vlink" data-val="${esc(e.name)}" data-ed="${it.uid}" aria-expanded="false">${shortVals(it)}</span></small></span><button class="mark unsel" data-unsel="${it.uid}" aria-label="Remove from session">✓</button></div><div class="exed-wrap"></div></div>`:
     `<div class="ex" data-add="${esc(e.id)}">${gdot(e.group)}<span class="name">${esc(e.name)}<small>${typeName[e.type]}</small></span><span class="mark">+</span></div>`}).join('');
   h+=`<button class="btn full${isT?'':' pastbtn'}" id="finish" style="margin-top:12px${sess.items.length?'':';opacity:.4'}" ${sess.items.length?'':'disabled'}>${isT?'Finish workout':'Finish '+pretty(sess.date).replace(',','')}</button>`;
-  h+=(sess.items.length?`<div class="muted" style="margin:14px 4px 0">${isT?'Today\'s session:':pretty(sess.date)+' session:'}</div>`:'')+cards;
   h+=`<div class="card"><textarea id="notes" placeholder="Notes (optional)">${esc(sess.notes)}</textarea></div>`;
   a.innerHTML=h;
   const removeItem=u=>{const y=scrollY;sess.items=sess.items.filter(x=>x.uid!==u);save();render();scrollTo(0,y);requestAnimationFrame(()=>scrollTo(0,y))};
   a.querySelectorAll('[data-add]').forEach(b=>b.onclick=e=>{e.preventDefault();
     const un=e.target.closest('[data-unsel]');if(un){e.stopPropagation();return removeItem(un.dataset.unsel)}
-    const go=e.target.closest('[data-go]');if(go){const c=document.getElementById('card-'+go.dataset.go);if(c){c.scrollIntoView({behavior:'smooth',block:'center'});c.classList.remove('flash');void c.offsetWidth;c.classList.add('flash')}return}
+    const ed=e.target.closest('[data-ed]');if(ed){e.stopPropagation();toggleEditor(ed.dataset.ed);return}
     addToSess(b.dataset.add,b)});
-  a.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>removeItem(b.dataset.rm));
-  // Steppers/inputs update state + the one input in place (no full re-render), so taps never land on a rebuilt/shifted DOM.
-  const item=u=>sess.items.find(x=>x.uid===u);
-  a.querySelectorAll('.step').forEach(b=>b.onclick=()=>{const it=item(b.dataset.u);if(!it)return;const k=b.dataset.k;
-    it[k]=Math.max(0,Math.round(((+it[k]||0)+ +b.dataset.d)*10)/10);save();
-    const inp=a.querySelector(`input[data-u="${b.dataset.u}"][data-k="${k}"]`);if(inp)inp.value=it[k];updVal(it)});
-  a.querySelectorAll('.row input').forEach(n=>{n.onfocus=()=>n.select();n.oninput=()=>{const it=item(n.dataset.u);if(!it)return;const v=parseFloat(n.value);it[n.dataset.k]=isNaN(v)||v<0?0:v;save();updVal(it)};
-    n.onblur=()=>{const it=item(n.dataset.u);if(it)n.value=it[n.dataset.k]}});
   $('#notes').oninput=e=>{sess.notes=e.target.value;save()};
   $('#finish').onclick=finish;
   const nav=d=>{if(document.activeElement)document.activeElement.blur();goTo(d);render();scrollTo(0,0)};

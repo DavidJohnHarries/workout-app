@@ -27,8 +27,18 @@ pre{white-space:pre-wrap;background:#0b0f17;padding:12px;border-radius:12px;font
 .mv{background:#1f2937;color:#e5e7eb;width:40px;height:44px;font-size:16px}.lr.dragging{position:relative;z-index:5;background:#1f2937;box-shadow:0 8px 20px #0008;opacity:.95}
 .ex [data-val]{color:#86efac}.nudge{animation:nudge .25s}@keyframes nudge{0%,100%{transform:none}30%{transform:translateX(-5px)}70%{transform:translateX(5px)}}
 .unsel{background:#14532d;border:0;color:#bbf7d0;width:48px;height:48px;min-width:44px;border-radius:12px;font-size:24px;font-weight:700;margin:-4px -4px -4px 8px}
-.vlink{display:inline-block;padding:8px 10px 8px 0;margin:-8px 0;text-decoration:underline dotted;text-underline-offset:3px}
-.flash{animation:flash 1s}@keyframes flash{0%,40%{box-shadow:0 0 0 3px #22c55e}100%{box-shadow:0 0 0 0 transparent}}
+.vlink{display:inline-flex;align-items:center;position:relative;padding:2px 12px 2px 0;text-decoration:underline dotted;text-underline-offset:3px;-webkit-tap-highlight-color:transparent}
+.vlink::before{content:'';position:absolute;top:50%;left:-8px;right:-4px;height:44px;transform:translateY(-50%)}
+.vlink::after{content:'';display:inline-block;width:0;height:0;margin-left:7px;border:5px solid transparent;border-top-color:#86efac;border-bottom-width:0;opacity:.75;transition:transform .2s ease;position:relative}
+.vlink.open{text-decoration:none;color:#bbf7d0}
+.vlink.open::after{transform:rotate(180deg);border-top-color:#bbf7d0}
+.exblock{margin:6px 0}
+.exblock .ex{margin:0}
+.ex.sel{transition:border-radius .2s ease,box-shadow .2s ease}
+.exblock.open .ex.sel{border-radius:12px 12px 0 0;box-shadow:inset 2px 2px 0 0 #22c55e,inset -2px 2px 0 0 #22c55e}
+.exed-wrap{overflow:hidden;height:0}
+.exed{background:#0c2418;box-shadow:inset 2px -2px 0 0 #22c55e,inset -2px -2px 0 0 #22c55e;border-radius:0 0 12px 12px;border-top:1px solid #1a4a2e;padding:6px 12px 12px}
+.exed .row:first-child{margin-top:10px}
 .ed{background:#1f2937;color:#e5e7eb;width:44px;height:44px;font-size:18px}
 .datebar{display:flex;align-items:center;justify-content:space-between;background:#111827;border-radius:14px;padding:6px;margin:4px 0 10px;position:sticky;top:env(safe-area-inset-top);z-index:3}
 .datebar.past{background:#92400e;color:#fff7ed}.dnav{background:#1f2937;color:#e5e7eb;width:52px;height:48px;font-size:28px}.datebar.past .dnav{background:#b45309;color:#fff}
@@ -44,4 +54,4 @@ pre{white-space:pre-wrap;background:#0b0f17;padding:12px;border-radius:12px;font
 </style></head><body>
 <header id="title">Today</header><main id="app"></main>
 <nav><button data-v="log">Log</button><button data-v="lib">Exercises</button><button data-v="hist">History</button></nav>
-<script src="app.js?v=11"></script></body></html>
+<script src="app.js?v=13"></script></body></html>
