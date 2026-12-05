@@ -80,10 +80,44 @@ function kbUp(){const vv=window.visualViewport;if(vv&&innerHeight-vv.height>80)r
 function blurEd(){const a=document.activeElement;if(a&&(a.tagName==='TEXTAREA'||a.tagName==='INPUT')&&a.blur)a.blur()}
 function waitKb(){return new Promise(res=>{const vv=window.visualViewport;let done=false,t;const fin=()=>{if(done)return;done=true;if(vv){vv.removeEventListener('resize',on);vv.removeEventListener('scroll',on)}res()};const on=()=>{clearTimeout(t);t=setTimeout(fin,120)};t=setTimeout(fin,350);if(vv){vv.addEventListener('resize',on);vv.addEventListener('scroll',on)}})}
 function smoothY(to,ms){const from=scrollY;to=Math.max(0,to);if(Math.abs(to-from)<1)return Promise.resolve();ms=ms||280;return new Promise(res=>{const t0=performance.now(),ease=p=>1-Math.pow(1-p,3);const step=now=>{const p=Math.min(1,(now-t0)/ms);scrollTo(scrollX,from+(to-from)*ease(p));if(p<1)requestAnimationFrame(step);else res()};requestAnimationFrame(step)})}
-function revealRow(el){if(!el||!el.isConnected)return Promise.resolve();const r=el.getBoundingClientRect(),top=barBottom(),bot=visBottom();if(r.top>=top-0.5&&r.bottom<=bot+0.5)return Promise.resolve();return smoothY(scrollY+(r.top-top),280)}
-let vvOff=null;
-function stopKbWatch(){if(vvOff){vvOff();vvOff=null}}
-function watchKb(el){stopKbWatch();if(!el)return;const vv=window.visualViewport;const fn=()=>{if(!el.isConnected)return;const r=el.getBoundingClientRect(),top=barBottom(),bot=visBottom();let dy=0;if(r.top<top)dy=r.top-top;else if(r.bottom>bot)dy=r.bottom-bot;if(dy)scrollTo(scrollX,scrollY+dy)};if(vv){vv.addEventListener('resize',fn);vv.addEventListener('scroll',fn)}window.addEventListener('resize',fn);vvOff=()=>{if(vv){vv.removeEventListener('resize',fn);vv.removeEventListener('scroll',fn)}window.removeEventListener('resize',fn)};requestAnimationFrame(fn)}
+function revealRow(el){if(!el||!el.isConnected)return Promise.resolve();const row=el.querySelector&&el.querySelector('.ex')||el,r=row.getBoundingClientRect(),top=barBottom(),bot=visBottom();if(r.top>=top-0.5&&r.bottom<=bot+0.5)return Promise.resolve();return smoothY(scrollY+(r.top-top),280)}
+// ---- Keyboard handling: a hidden fixed focus-proxy opens the iOS keyboard without Safari scrolling the page; we then scroll smoothly ourselves and hand focus to the real field. No scroll watchers. ----
+let kbProxy=null,kbTok=0,kbBusy=false,kbOwner=null;
+function isFld(a){return !!a&&(a.tagName==='TEXTAREA'||a.tagName==='INPUT')}
+function kbVis(){const vv=window.visualViewport;return !!(vv&&innerHeight-vv.height>80)}
+function getProxy(){if(kbProxy&&kbProxy.isConnected)return kbProxy;const p=document.createElement('input');p.type='text';p.id='kbproxy';p.setAttribute('aria-hidden','true');p.tabIndex=-1;p.autocomplete='off';p.autocapitalize='off';p.spellcheck=false;p.setAttribute('autocorrect','off');document.body.appendChild(p);return kbProxy=p}
+function kbPadOn(){const r=document.documentElement;r.style.setProperty('--kbx',Math.round(innerHeight*.45)+'px');r.classList.add('kbpad')}
+function kbPadOff(){document.documentElement.classList.remove('kbpad')}
+function endKbPad(){const r=document.documentElement;if(!r.classList.contains('kbpad')||openEd||kbUp())return;
+ const extra=Math.round(innerHeight*.45),max=Math.max(0,r.scrollHeight-extra-innerHeight);
+ (scrollY>max+1?smoothY(max,250):Promise.resolve()).then(()=>{if(!openEd&&!kbUp())kbPadOff()})}
+function kbReset(){kbTok++;kbBusy=false;kbOwner=null}
+// scroll delta (positive = down) that puts the whole block above the keyboard (real vv height, or ~45% estimate until it shrinks) without hiding its top under the datebar
+function kbGeo(el){const vv=window.visualViewport,real=vv?innerHeight-vv.height:0;const bottom=(real>80?vv.offsetTop+vv.height:innerHeight-Math.round(innerHeight*.45))-8;const r=el.getBoundingClientRect(),up=r.top-barBottom(),need=r.bottom-bottom;return need>0?Math.min(need,up):(up<0?up:0)}
+function waitAnims(){return new Promise(res=>{const t0=performance.now();const f=()=>{if(!edDrive||performance.now()-t0>700)res();else requestAnimationFrame(f)};f()})}
+function waitVV(ms){return new Promise(res=>{const vv=window.visualViewport;let t;const fin=()=>{clearTimeout(t);if(vv)vv.removeEventListener('resize',fin);res()};t=setTimeout(fin,ms);if(vv)vv.addEventListener('resize',fin)})}
+function focusVia(field){
+ const tok=++kbTok,block=field.closest('.exblock'),p=getProxy(),a=document.activeElement;
+ const kbNow=a===p||(isFld(a)&&(kbVis()||kbOwner===a));
+ kbBusy=true;const fin=()=>{if(tok===kbTok)kbBusy=false};
+ if(!kbNow){kbPadOn();p.inputMode=field.tagName==='TEXTAREA'?'text':'decimal';try{p.focus({preventScroll:true})}catch(e){p.focus()}
+  if(document.activeElement!==p){fin();field.focus();return}}  // proxy didn't take: plain native focus, no watchers
+ const transfer=()=>{if(tok!==kbTok||!field.isConnected){fin();return}
+  try{field.focus({preventScroll:true})}catch(e){field.focus()}
+  if(field.tagName==='TEXTAREA'){const n=field.value.length;try{field.setSelectionRange(n,n)}catch(e){}}else{try{field.select()}catch(e){}}
+  kbOwner=field;fin();
+  waitKb().then(()=>{if(tok!==kbTok||!block||!block.isConnected)return;const dy=kbGeo(block);if(Math.abs(dy)>2)smoothY(scrollY+dy,250)})};  // last-resort net, only if actually hidden
+ (async()=>{await waitAnims();if(!kbNow)await waitVV(140);if(tok!==kbTok)return;
+  const dy=block?kbGeo(block):0;if(Math.abs(dy)>=1)await smoothY(scrollY+dy,280);transfer()})()}
+function bindFocusProxy(f){
+ let sx=0,sy=0,st=0,mv=false;
+ f.addEventListener('touchstart',e=>{const t=e.touches&&e.touches[0];if(!t)return;sx=t.clientX;sy=t.clientY;st=Date.now();mv=false},{passive:true});
+ f.addEventListener('touchmove',e=>{const t=e.touches&&e.touches[0];if(t&&(Math.abs(t.clientX-sx)>10||Math.abs(t.clientY-sy)>10))mv=true},{passive:true});
+ f.addEventListener('touchend',e=>{
+  if(mv||(e.touches&&e.touches.length)||Date.now()-st>600)return;
+  if(document.activeElement===f&&(kbVis()||kbOwner===f))return;   // already editing: native tap positions the caret
+  e.preventDefault();if(kbBusy)return;focusVia(f)},{passive:false});
+ f.addEventListener('blur',()=>{if(kbOwner===f)kbOwner=null})}
 function edCancel(wrap){
  const h=wrap.getBoundingClientRect().height;wrap.style.height=h+'px';
  if(edDrive){for(const it of edDrive.items){if(!it.done&&it.anim.effect&&it.anim.effect.target===wrap)it.done=true}}
@@ -98,6 +132,8 @@ function edKick(){
    const wrap=it.anim.effect&&it.anim.effect.target,h=wrap?wrap.getBoundingClientRect().height:it.lastH,dh=(it.lastH||0)-h;it.lastH=h;
    if(d.el&&d.el.isConnected&&wrap&&dh){const wr=wrap.getBoundingClientRect(),er=d.el.getBoundingClientRect();if(wr.top<er.top-0.5)scrollTo(scrollX,scrollY-dh)}
    if(it.anim.currentTime>=it.ms){it.done=true;it.ondone&&it.ondone()}}
+  // WebKit rounds scroll offsets, so fix only sub-pixel/rounding drift of the anchor; a keyboard-sized shift is never fought
+  if(d.el&&d.el.isConnected){const dr=d.el.getBoundingClientRect().top-d.top;if(dr&&Math.abs(dr)<=12)scrollTo(scrollX,scrollY+dr)}
   if(d.items.some(it=>!it.done))d.raf=requestAnimationFrame(step);else edDrive=null};
  edDrive.raf=requestAnimationFrame(step)}
 function edGo(wrap,from,to,ms,ondone){
@@ -105,17 +141,18 @@ function edGo(wrap,from,to,ms,ondone){
  anim.pause();anim.currentTime=0;
  if(!edDrive)edDrive={items:[],el:null,top:0,raf:0};
  edDrive.items.push({anim,t0:performance.now(),ms,ondone,done:false,lastH:from});edKick();return anim}
-function holdAnchor(el,top){if(!edDrive)edDrive={items:[],el:null,top:0,raf:0};edDrive.el=el;edDrive.top=top;edKick()}
-function closeEditor(after){
- const waiting=kbUp();blurEd();stopKbWatch();
+let anchorEl=null;
+function holdAnchor(el,top){anchorEl=el;if(!edDrive)edDrive={items:[],el:null,top:0,raf:0};edDrive.el=el;edDrive.top=top;edKick()}
+function closeEditor(after,o){
+ const keep=!!(o&&o.keepKb),waiting=!keep&&kbUp();kbReset();anchorEl=null;if(!keep)blurEd();
  const uid=openEd;openEd=null;const block=uid&&document.querySelector(`.exblock[data-block="${uid}"]`);
- if(!block){const go=()=>{if(after)after()};waiting?waitKb().then(go):go();return}
+ if(!block){const go=()=>{if(after)after();endKbPad()};waiting?waitKb().then(go):go();return}
  const wrap=block.querySelector('.exed-wrap'),link=block.querySelector('.vlink');
  if(link){link.classList.remove('open');link.setAttribute('aria-expanded','false')}
  block.classList.remove('open');if(!wrap){if(after)after();return}
  const finish=()=>{if(openEd===uid)return;edCancel(wrap);wrap.style.height='';wrap.innerHTML='';
   const switched=openEd&&document.querySelector(`.exblock[data-block="${openEd}"]`);
-  const go=()=>{const created=after&&after();const el=switched||(block.isConnected?block:created);return revealRow(el)};
+  const go=()=>{const created=after&&after();const el=(anchorEl&&anchorEl.isConnected&&anchorEl)||switched||(block.isConnected?block:created);return revealRow(el).then(endKbPad)};
   if(waiting)waitKb().then(go);else go()};
  const h=edCancel(wrap);if(h<1){finish();return}
  edGo(wrap,h,0,200,finish)}
@@ -123,7 +160,7 @@ function openEditor(uid){
  const it=sess.items.find(x=>x.uid===uid),block=document.querySelector(`.exblock[data-block="${uid}"]`);if(!it||!block)return;
  const wrap=block.querySelector('.exed-wrap'),link=block.querySelector('.vlink');
  const from=edCancel(wrap);
- if(!wrap.querySelector('.exed')){wrap.innerHTML=`<div class="exed">${editorHtml(it)}</div>`;bindEditor(wrap);wrap.querySelectorAll('.row input').forEach(n=>{n.addEventListener('focus',()=>watchKb(block))})}
+ if(!wrap.querySelector('.exed')){wrap.innerHTML=`<div class="exed">${editorHtml(it)}</div>`;bindEditor(wrap);wrap.querySelectorAll('.row input').forEach(bindFocusProxy)}
  if(link){link.classList.add('open');link.setAttribute('aria-expanded','true')}
  block.classList.add('open');openEd=uid;
  wrap.style.height='auto';const h=wrap.scrollHeight;wrap.style.height=from+'px';void wrap.offsetHeight;
@@ -134,7 +171,7 @@ function toggleEditor(uid){
  const block=document.querySelector(`.exblock[data-block="${uid}"]`);
  const top=block?block.getBoundingClientRect().top:null;
  closeEditor();openEditor(uid);if(block&&top!=null)holdAnchor(block,top)}
-function render(){endDrag();openEd=null;stopKbWatch();
+function render(){endDrag();openEd=null;kbReset();kbPadOff();
 
  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
  const a=$('#app');
