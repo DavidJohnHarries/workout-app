@@ -37,10 +37,29 @@ function fmtLine(it){const s=it.sets;
 function fmtDate(d){return new Date(d).toLocaleDateString('en-US',{weekday:'short',year:'numeric',month:'short',day:'numeric'})}
 function buildSummary(s){let t=`Workout - ${fmtDate(s.day?toD(s.day):s.date)}\n\n`+s.items.map(i=>'- '+fmtLine(i)).join('\n');if(s.notes.trim())t+=`\n\nNotes: ${s.notes.trim()}`;return t}
 function toast(m){const d=document.createElement('div');d.className='toast';d.textContent=m;document.body.appendChild(d);setTimeout(()=>d.remove(),1500)}
+function selBlock(ex,it){return `<div class="exblock" data-block="${it.uid}"><div class="ex sel" data-add="${esc(ex.id)}">${gdot(ex.group)}<span class="name">${esc(ex.name)}<small><span class="vlink" data-val="${esc(ex.name)}" data-ed="${it.uid}" aria-expanded="false">${shortVals(it)}</span></small></span><button class="mark unsel" data-unsel="${it.uid}" aria-label="Remove from session">✓</button></div><div class="exed-wrap"></div></div>`}
+function unsRow(ex){return `<div class="ex" data-add="${esc(ex.id)}">${gdot(ex.group)}<span class="name">${esc(ex.name)}<small>${typeName[ex.type]}</small></span><span class="mark">+</span></div>`}
+function mountHtml(html){const d=document.createElement('div');d.innerHTML=html;return d.firstElementChild}
+function bindLogRow(root){(root.matches?.('[data-add]')?root:root.querySelector('[data-add]')).onclick=onLogTap}
+function onLogTap(e){e.preventDefault();const b=e.currentTarget;if(b.closest('[data-removing]'))return;
+ const un=e.target.closest('[data-unsel]');if(un){e.stopPropagation();return removeItem(un.dataset.unsel)}
+ const ed=e.target.closest('[data-ed]');if(ed){e.stopPropagation();toggleEditor(ed.dataset.ed);return}
+ addToSess(b.dataset.add,b)}
+function updateFinishBtn(){const b=$('#finish');if(!b)return;const on=!!sess.items.length;b.disabled=!on;if(on)b.style.removeProperty('opacity');else b.style.opacity='.4'}
 function addToSess(id,el){const ex=lib.find(e=>e.id===id);if(!ex)return;
  if(sess.items.some(i=>i.name===ex.name)){if(el){el.classList.remove('nudge');void el.offsetWidth;el.classList.add('nudge')}return}
- const y=window.scrollY;sess.items.push({uid:uid(),name:ex.name,type:ex.type,...defaults(ex)});save();view='log';render();
- window.scrollTo(0,y);requestAnimationFrame(()=>window.scrollTo(0,y))}
+ const it={uid:uid(),name:ex.name,type:ex.type,...defaults(ex)};sess.items.push(it);save();
+ if(view==='log'&&el&&el.isConnected){const top=el.getBoundingClientRect().top,closing=!!openEd;closeEditor();
+  const block=mountHtml(selBlock(ex,it));el.replaceWith(block);bindLogRow(block);updateFinishBtn();if(closing)holdAnchor(block,top);return}
+ view='log';render()}
+function removeItem(u){const it=sess.items.find(x=>x.uid===u);if(!it)return;
+ const ex=lib.find(e=>e.name===it.name);sess.items=sess.items.filter(x=>x.uid!==u);save();
+ const block=document.querySelector(`.exblock[data-block="${u}"]`);
+ const demote=()=>{if(ex&&block&&block.isConnected){const row=mountHtml(unsRow(ex));block.replaceWith(row);bindLogRow(row)}updateFinishBtn()};
+ updateFinishBtn();
+ if(!(view==='log'&&block)){if(view==='log')render();return}
+ if(openEd===u){block.dataset.removing='1';closeEditor(demote);return}
+ demote()}
 function shortVals(it){if(it.type==='t')return `${it.sets}x${it.secs}s`;
  const w=it.weight>0?(it.type==='bw'?`+${it.weight} lb`:`${it.weight} lb`):'bodyweight';
  return `${it.sets}x${it.reps} ${w}`}
@@ -74,12 +93,12 @@ function edGo(wrap,from,to,ms,ondone){
  if(!edDrive)edDrive={items:[],el:null,top:0,raf:0};
  edDrive.items.push({anim,t0:performance.now(),ms,ondone,done:false});edKick();return anim}
 function holdAnchor(el,top){if(!edDrive)edDrive={items:[],el:null,top:0,raf:0};edDrive.el=el;edDrive.top=top;edKick()}
-function closeEditor(){
- const uid=openEd;openEd=null;const block=uid&&document.querySelector(`.exblock[data-block="${uid}"]`);if(!block)return;
+function closeEditor(after){
+ const uid=openEd;openEd=null;const block=uid&&document.querySelector(`.exblock[data-block="${uid}"]`);if(!block){after&&after();return}
  const wrap=block.querySelector('.exed-wrap'),link=block.querySelector('.vlink');
  if(link){link.classList.remove('open');link.setAttribute('aria-expanded','false')}
- block.classList.remove('open');if(!wrap)return;
- const finish=()=>{if(openEd===uid)return;edCancel(wrap);wrap.style.height='';wrap.innerHTML=''};
+ block.classList.remove('open');if(!wrap){after&&after();return}
+ const finish=()=>{if(openEd===uid)return;edCancel(wrap);wrap.style.height='';wrap.innerHTML='';after&&after()};
  const h=edCancel(wrap);if(h<1){finish();return}
  edGo(wrap,h,0,200,finish)}
 function openEditor(uid){
@@ -111,17 +130,11 @@ function render(){endDrag();openEd=null;
   const c0=completed(sess.date),stt=`<span class="stat ${c0?'ok':'no'}">${c0?'Sent ✓':'Not sent'}</span>`;
   const bar=`<div class="datebar${isT?'':' past'}"><button class="dnav" id="dprev" ${sess.date<=minD?'disabled':''} aria-label="Previous day">‹</button><span class="dlabel">${isT?'Today · ':''}${pretty(sess.date)}</span><button class="dnav" id="dnext" ${isT?'disabled':''} aria-label="Next day">›</button></div>`+
    (isT?(c0?`<div class="todayban">Today ${stt}<span class="muted"> · finishing again updates it</span></div>`:''):`<div class="pastban"><span>Past day: ${pretty(sess.date)}</span>${stt}</div>`);
-  let h=bar+`<div class="muted" style="margin:10px 4px">Tap to add:</div>`+lib.map(e=>{const it=sess.items.find(i=>i.name===e.name);return it?
-    `<div class="exblock" data-block="${it.uid}"><div class="ex sel" data-add="${esc(e.id)}">${gdot(e.group)}<span class="name">${esc(e.name)}<small><span class="vlink" data-val="${esc(e.name)}" data-ed="${it.uid}" aria-expanded="false">${shortVals(it)}</span></small></span><button class="mark unsel" data-unsel="${it.uid}" aria-label="Remove from session">✓</button></div><div class="exed-wrap"></div></div>`:
-    `<div class="ex" data-add="${esc(e.id)}">${gdot(e.group)}<span class="name">${esc(e.name)}<small>${typeName[e.type]}</small></span><span class="mark">+</span></div>`}).join('');
+  let h=bar+`<div class="muted" style="margin:10px 4px">Tap to add:</div>`+lib.map(e=>{const it=sess.items.find(i=>i.name===e.name);return it?selBlock(e,it):unsRow(e)}).join('');
   h+=`<button class="btn full${isT?'':' pastbtn'}" id="finish" style="margin-top:12px${sess.items.length?'':';opacity:.4'}" ${sess.items.length?'':'disabled'}>${isT?'Finish workout':'Finish '+pretty(sess.date).replace(',','')}</button>`;
   h+=`<div class="card"><textarea id="notes" placeholder="Notes (optional)">${esc(sess.notes)}</textarea></div>`;
   a.innerHTML=h;
-  const removeItem=u=>{const y=scrollY;sess.items=sess.items.filter(x=>x.uid!==u);save();render();scrollTo(0,y);requestAnimationFrame(()=>scrollTo(0,y))};
-  a.querySelectorAll('[data-add]').forEach(b=>b.onclick=e=>{e.preventDefault();
-    const un=e.target.closest('[data-unsel]');if(un){e.stopPropagation();return removeItem(un.dataset.unsel)}
-    const ed=e.target.closest('[data-ed]');if(ed){e.stopPropagation();toggleEditor(ed.dataset.ed);return}
-    addToSess(b.dataset.add,b)});
+  a.querySelectorAll('[data-add]').forEach(bindLogRow);
   $('#notes').oninput=e=>{sess.notes=e.target.value;save()};
   $('#finish').onclick=finish;
   const nav=d=>{if(document.activeElement)document.activeElement.blur();goTo(d);render();scrollTo(0,0)};
