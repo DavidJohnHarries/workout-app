@@ -46,11 +46,11 @@ const rcls=ex=>(ex.mark==='avoid'?' avoid':'')+(ex.mark==='flag'?' flag':'')+(fM
 function selBlock(ex,it){return `<div class="exblock${fMatch(ex)?'':' fhid'}" data-block="${it.uid}"><div class="ex sel${rcls(ex).replace(' fhid','')}" data-add="${esc(ex.id)}">${gcell(ex)}<span class="name">${esc(ex.name)}<small><span class="vlink" data-val="${esc(ex.name)}" data-ed="${it.uid}" aria-expanded="false">${shortVals(it)}</span></small><span class="nts">${ntsHtml(ex,it)}</span></span><button class="mark unsel" data-unsel="${it.uid}" aria-label="Remove from session">✓</button></div><div class="exed-wrap"></div></div>`}
 function unsRow(ex){return `<div class="ex${rcls(ex)}" data-add="${esc(ex.id)}">${gcell(ex)}<span class="name">${esc(ex.name)}<small>${typeName[ex.type]}</small><span class="nts">${ntsHtml(ex,null)}</span></span><span class="mark">+</span></div>`}
 // ---- Log filter (never persisted; always starts on All)
-const FILTERS=[['all','All'],['A','A'],['B','B'],['C','C'],['misc','Misc'],['flag','★ Flagged'],['sel','Selected']];
+const FILTERS=[['all','All','All exercises'],['A','A','Group A'],['B','B','Group B'],['C','C','Group C'],['flag','★','Flagged'],['sel','✓','Selected']];
 function fMatch(ex){const f=logFilter;if(f==='all')return true;if(f==='flag')return ex.mark==='flag';if(f==='sel')return !!sess&&sess.items.some(i=>i.name===ex.name);return (ex.group||'misc')===f}
 const logRows=()=>[...document.querySelectorAll('#app > .ex[data-add], #app > .exblock')];
 const exOf=r=>{const id=r.dataset.add||r.querySelector('[data-add]').dataset.add;return lib.find(e=>e.id===id)||{}};
-const FEMPTY={flag:'No flagged exercises yet. Star one in the Exercises tab.',sel:'Nothing selected yet.',all:'',A:'No exercises in this group.',B:'No exercises in this group.',C:'No exercises in this group.',misc:'No exercises in this group.'};
+const FEMPTY={flag:'No flagged exercises yet. Star one in the Exercises tab.',sel:'Nothing selected yet.',all:'',A:'No exercises in this group.',B:'No exercises in this group.',C:'No exercises in this group.'};
 function updEmpty(){const e=$('#fempty');if(!e)return;const none=!lib.some(fMatch);if(none)e.textContent=FEMPTY[logFilter]||'';e.classList.toggle('on',none)}
 function outerH(el){const r=el.getBoundingClientRect(),c=getComputedStyle(el);return r.height+(parseFloat(c.marginTop)||0)+(parseFloat(c.marginBottom)||0)}
 const FP=['height','marginTop','marginBottom','paddingTop','paddingBottom'];
@@ -135,9 +135,16 @@ function kbVis(){const vv=window.visualViewport;return !!(vv&&innerHeight-vv.hei
 function getProxy(){if(kbProxy&&kbProxy.isConnected)return kbProxy;const p=document.createElement('input');p.type='text';p.id='kbproxy';p.setAttribute('aria-hidden','true');p.tabIndex=-1;p.autocomplete='off';p.autocapitalize='off';p.spellcheck=false;p.setAttribute('autocorrect','off');document.body.appendChild(p);return kbProxy=p}
 function kbPadOn(){const r=document.documentElement;r.style.setProperty('--kbx',kbEst()+'px');r.classList.add('kbpad')}
 function kbPadOff(){document.documentElement.classList.remove('kbpad')}
-function endKbPad(){const r=document.documentElement;if(!r.classList.contains('kbpad')||openEd||kbUp())return;
+function endKbPad(){const r=document.documentElement;if(!r.classList.contains('kbpad')||openEd||openLib||kbUp())return;
  const extra=kbEst(),max=Math.max(0,r.scrollHeight-extra-innerHeight);
- (scrollY>max+1?smoothY(max,250):Promise.resolve()).then(()=>{if(!openEd&&!kbUp())kbPadOff()})}
+ (scrollY>max+1?smoothY(max,250):Promise.resolve()).then(()=>{if(!openEd&&!openLib&&!kbUp())kbPadOff()})}
+function libPadOn(h){const r=document.documentElement;r.style.setProperty('--libx',Math.round(h||480)+'px');r.classList.add('libpad')}
+function libPadOff(){document.documentElement.classList.remove('libpad')}
+function endLibPad(){const r=document.documentElement;if(!r.classList.contains('libpad')||openLib)return;
+ const extra=parseFloat(r.style.getPropertyValue('--libx'))||0,max=Math.max(0,r.scrollHeight-extra-innerHeight);
+ if(scrollY<=max+1){libPadOff();return}
+ r.style.setProperty('--libx',Math.ceil(scrollY-max+2)+'px')} // shrink leftover pad so closing a tall editor doesn't clamp the page
+window.addEventListener('scroll',()=>{if(!openLib&&document.documentElement.classList.contains('libpad'))endLibPad()},{passive:true})
 function kbReset(){kbTok++;kbBusy=false;kbOwner=null}
 // scroll delta (positive = down) that puts the whole block above the keyboard (real vv height, or ~45% estimate until it shrinks) without hiding its top under the datebar
 function kbGeo(el,fld){const vv=window.visualViewport,real=vv?innerHeight-vv.height:0;const bottom=(real>80?vv.offsetTop+vv.height:innerHeight-kbEst())-8;const r=el.getBoundingClientRect(),up=r.top-barBottom(),need=r.bottom-bottom;let dy=need>0?Math.min(need,up):(up<0?up:0);if(fld){const fr=fld.getBoundingClientRect(),fb=fr.bottom+12-bottom-dy;if(fb>0)dy+=fb;const ft=fr.top-dy-barBottom();if(ft<0)dy+=ft}return dy}
@@ -220,7 +227,91 @@ function toggleEditor(uid){
  const block=document.querySelector(`.exblock[data-block="${uid}"]`);
  const top=block?block.getBoundingClientRect().top:null;
  closeEditor();openEditor(uid);if(block&&top!=null)holdAnchor(block,top)}
-function render(){endDrag();openEd=null;kbReset();kbPadOff();
+
+let openLib=null;
+const libBlock=id=>[...document.querySelectorAll('#libl > .exblock')].find(b=>b.dataset.id===id);
+function libRowHtml(e){return `<div class="exblock" data-id="${esc(e.id)}"><div class="ex lr${e.mark==='avoid'?' avoid':''}"><span class="handle" aria-label="Drag to reorder">☰</span><button type="button" class="gcyc" data-g="${esc(e.id)}" aria-label="Change group">${gdot(e.group)}${gmk(e)}</button><span class="name">${esc(e.name)}<small>${typeName[e.type]}</small><span class="nts">${ntsHtml(e,null)}</span></span><button class="ed" data-edit="${esc(e.id)}" aria-label="Edit ${esc(e.name)}" aria-expanded="false">✎</button><button class="x" data-del="${esc(e.id)}" aria-label="Delete ${esc(e.name)}">🗑</button></div><div class="exed-wrap"></div></div>`}
+function refreshLibRow(block,ex){if(!block)return;
+ const row=block.querySelector('.ex');row.classList.toggle('avoid',ex.mark==='avoid');
+ const g=row.querySelector('.gcyc');if(g)g.innerHTML=gdot(ex.group)+gmk(ex);
+ const n=row.querySelector('.name');if(n)n.innerHTML=`${esc(ex.name)}<small>${typeName[ex.type]}</small><span class="nts">${ntsHtml(ex,null)}</span>`;
+ const ed=row.querySelector('.ed');if(ed){ed.dataset.edit=ex.id;ed.setAttribute('aria-label','Edit '+ex.name)}}
+function libFormHtml(ex){const opt=v=>ex.type===v?' selected':'';
+ return `<div class="exed libed"><div class="grow"><button type="button" class="gbtn" aria-label="Group (tap to change)">${gdot(ex.group||'misc')}</button><input type="text" class="nn" placeholder="Name" value="${esc(ex.name)}" aria-label="Exercise name"></div>
+  <select class="nt" aria-label="Type"><option value="w"${opt('w')}>Weighted</option><option value="bw"${opt('bw')}>Bodyweight</option><option value="t"${opt('t')}>Timed</option></select>
+  <div class="flab">Priority</div><div class="seg" role="radiogroup" aria-label="Priority">${[['','None'],['flag','★ Do next'],['avoid','⊘ Avoid']].map(([k,l])=>`<button type="button" role="radio" class="${k}${(ex.mark||'')===k?' on':''}" data-m="${k}" aria-checked="${(ex.mark||'')===k}">${l}</button>`).join('')}</div>
+  <div class="flab">Lasting note <span>shown every day</span></div><textarea class="exnote" rows="3" placeholder="Instructions or cues for this exercise…" aria-label="Lasting note">${esc(ex.note||'')}</textarea>
+  <button type="button" class="btn full libsave">Save changes</button><button type="button" class="btn sec full libcancel">Cancel</button></div>`}
+function closeLibEd(after){
+ const waiting=kbUp();kbReset();anchorEl=null;blurEd();
+ const id=openLib;openLib=null;const block=id&&libBlock(id);
+ if(!block){const go=()=>{after&&after();endKbPad()};waiting?waitKb().then(go):go();return}
+ const wrap=block.querySelector('.exed-wrap'),btn=block.querySelector('.ed');
+ if(btn){btn.classList.remove('open');btn.setAttribute('aria-expanded','false')}
+ block.classList.remove('open');if(!wrap){after&&after();return}
+ const finish=()=>{if(openLib===id)return;edCancel(wrap);wrap.style.height='';wrap.innerHTML='';
+  const switched=openLib&&libBlock(openLib);
+  const go=()=>{const created=after&&after();const el=(anchorEl&&anchorEl.isConnected&&anchorEl)||switched||(block.isConnected?block:created);return revealRow(el).then(endKbPad).then(endLibPad)};
+  if(waiting)waitKb().then(go);else go()};
+ const h=edCancel(wrap);if(h<1){finish();return}
+ edGo(wrap,h,0,200,finish)}
+function openLibEd(id){
+ const ex=lib.find(e=>e.id===id),block=libBlock(id);if(!ex||!block)return;
+ const wrap=block.querySelector('.exed-wrap'),btn=block.querySelector('.ed');
+ const from=edCancel(wrap);
+ if(!wrap.querySelector('.exed')){wrap.innerHTML=libFormHtml(ex);bindLibForm(wrap,ex)}
+ if(btn){btn.classList.add('open');btn.setAttribute('aria-expanded','true')}
+ block.classList.add('open');openLib=id;
+ wrap.style.height='auto';const h=wrap.scrollHeight;wrap.style.height=from+'px';void wrap.offsetHeight;
+ libPadOn(h);edGo(wrap,from,h,200,()=>{if(openLib===id){edCancel(wrap);wrap.style.height='auto'}})}
+function toggleLibEd(id){
+ if(openLib===id){closeLibEd();return}
+ const block=libBlock(id);const top=block?block.getBoundingClientRect().top:null;
+ closeLibEd();openLibEd(id);if(block&&top!=null)holdAnchor(block,top)}
+function bindLibForm(root,ex){
+ root._g=ex.group||'misc';root._m=ex.mark||'';
+ const gbtn=root.querySelector('.gbtn');
+ gbtn.onclick=()=>{root._g=GROUPS[(GROUPS.indexOf(root._g)+1)%4];gbtn.innerHTML=gdot(root._g)};
+ root.querySelector('.seg').onclick=e=>{const b=e.target.closest('[data-m]');if(!b)return;root._m=b.dataset.m;root.querySelectorAll('.seg [data-m]').forEach(x=>{const on=x.dataset.m===root._m;x.classList.toggle('on',on);x.setAttribute('aria-checked',on)})};
+ root.querySelector('.libsave').onclick=()=>saveLibEd(root,ex);
+ root.querySelector('.libcancel').onclick=()=>closeLibEd();
+ root.querySelectorAll('.nn, .exnote').forEach(bindFocusProxy)}
+function saveLibEd(root,ex){
+ const n=root.querySelector('.nn').value.trim(),ty=root.querySelector('.nt').value,nt=(root.querySelector('.exnote').value||'').trim();
+ if(!n)return;if(lib.some(e=>e!==ex&&e.name.toLowerCase()===n.toLowerCase()))return toast('Already exists');
+ renameEx(ex,n,ty);ex.group=root._g;ex.note=nt;ex.mark=root._m||'';save();
+ refreshLibRow(libBlock(ex.id),ex);closeLibEd();toast('Saved')}
+function addNewEx(){
+ const n=$('#nn').value.trim(),ty=$('#nt').value;if(!n)return;
+ if(lib.some(e=>e.name.toLowerCase()===n.toLowerCase()))return toast('Already exists');
+ const ex={id:n+'-'+Date.now(),name:n,type:ty,group:formGroup||'misc',note:($('#exnote').value||'').trim(),mark:formMark||''};
+ lib.push(ex);save();
+ const list=$('#libl'),block=mountHtml(libRowHtml(ex));list.appendChild(block);bindHandle(block.querySelector('.handle'),list);
+ $('#nn').value='';$('#exnote').value='';$('#nt').value='w';formMark='';formGroup='misc';
+ $('#gbtn').innerHTML=gdot('misc');document.querySelectorAll('#mseg button').forEach(x=>{const on=x.dataset.m==='';x.classList.toggle('on',on);x.setAttribute('aria-checked',on)});
+ toast('Added')}
+function bindLibList(list){
+ setupReorder(list);
+ list.addEventListener('pointerdown',e=>{if(e.target.closest('[data-g]'))e.stopPropagation()});
+ list.onclick=e=>{
+  const ed=e.target.closest('[data-edit]');
+  if(ed){e.preventDefault();e.stopPropagation();toggleLibEd(ed.dataset.edit);return}
+  const del=e.target.closest('[data-del]');
+  if(del){e.preventDefault();e.stopPropagation();
+   const ex=lib.find(x=>x.id===del.dataset.del);if(!ex||!confirm(`Delete ${ex.name}?`))return;
+   const block=libBlock(ex.id);
+   const gone=()=>{lib=lib.filter(x=>x!==ex);save();if(block&&block.isConnected)block.remove()};
+   if(openLib===ex.id)closeLibEd(gone);else gone();return}
+  const gc=e.target.closest('[data-g]');
+  if(!gc)return;
+  e.preventDefault();e.stopPropagation();
+  const ex=lib.find(x=>x.id===gc.dataset.g);if(!ex)return;
+  ex.group=GROUPS[(GROUPS.indexOf(ex.group)+1)%4];save();
+  gc.innerHTML=gdot(ex.group)+gmk(ex);
+  if(openLib===ex.id){const form=libBlock(ex.id)&&libBlock(ex.id).querySelector('.exed');if(form){form._g=ex.group;const b=form.querySelector('.gbtn');if(b)b.innerHTML=gdot(ex.group)}}}
+}
+
+function render(){endDrag();openEd=null;openLib=null;kbReset();kbPadOff();libPadOff();
 
  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
  const a=$('#app');
@@ -230,11 +321,11 @@ function render(){endDrag();openEd=null;kbReset();kbPadOff();
  $('#copy').onclick=()=>{commit();copy(summary)};if($('#share'))$('#share').onclick=()=>{commit();navigator.share({text:summary}).catch(()=>{})};
  $('#done').onclick=()=>{commit();if(sess.date!==today())goTo(today());summary=null;view='log';save();render();scrollTo(0,0)};
  $('#back').onclick=()=>{summary=null;view='log';render()};return}
- if(view==='log'){const t=today(),isT=sess.date===t,minD=addDays(t,-MAXBACK);$('#title').textContent='Log';
+ if(view==='log'){if(logFilter==='misc')logFilter='all';const t=today(),isT=sess.date===t,minD=addDays(t,-MAXBACK);$('#title').textContent='Log';
   const c0=completed(sess.date),stt=`<span class="stat ${c0?'ok':'no'}">${c0?'Sent ✓':'Not sent'}</span>`;
   const bar=`<div class="datebar${isT?'':' past'}"><button class="dnav" id="dprev" ${sess.date<=minD?'disabled':''} aria-label="Previous day">‹</button><span class="dlabel">${isT?'Today · ':''}${pretty(sess.date)}</span><button class="dnav" id="dnext" ${isT?'disabled':''} aria-label="Next day">›</button></div>`+
    (isT?(c0?`<div class="todayban">Today ${stt}<span class="muted"> · finishing again updates it</span></div>`:''):`<div class="pastban"><span>Past day: ${pretty(sess.date)}</span>${stt}</div>`);
-  const chips=`<div class="chips" id="chips" role="group" aria-label="Filter exercises">`+FILTERS.map(([k,l])=>`<button type="button" class="chip${logFilter===k?' on':''}" data-f="${k}" aria-pressed="${logFilter===k}">${['A','B','C','misc'].includes(k)?`<i class="cd g-${k}"></i>`:''}${l}</button>`).join('')+`</div>`;
+  const chips=`<div class="chips" id="chips" role="group" aria-label="Filter exercises">`+FILTERS.map(([k,l,al])=>`<button type="button" class="chip${k==='flag'||k==='sel'?' ico':''}${logFilter===k?' on':''}" data-f="${k}" aria-label="${al}" title="${al}" aria-pressed="${logFilter===k}">${['A','B','C'].includes(k)?`<i class="cd g-${k}"></i>`:''}${l}</button>`).join('')+`</div>`;
   let h=bar+chips+lib.map(e=>{const it=sess.items.find(i=>i.name===e.name);return it?selBlock(e,it):unsRow(e)}).join('')+`<div class="fempty${lib.some(fMatch)?'':' on'}" id="fempty">${lib.some(fMatch)?'':FEMPTY[logFilter]}</div>`;
   h+=`<button class="btn full${isT?'':' pastbtn'}" id="finish" style="margin-top:12px${sess.items.length?'':';opacity:.4'}" ${sess.items.length?'':'disabled'}>${isT?'Finish workout':'Finish '+pretty(sess.date).replace(',','')}</button>`;
   h+=`<div class="card"><textarea id="notes" placeholder="Notes (optional)">${esc(sess.notes)}</textarea></div>`;
@@ -247,25 +338,17 @@ function render(){endDrag();openEd=null;kbReset();kbPadOff();
   const nav=d=>{if(document.activeElement)document.activeElement.blur();goTo(d);render();scrollTo(0,0)};
   $('#dprev').onclick=()=>{if(sess.date>minD)nav(addDays(sess.date,-1))};$('#dnext').onclick=()=>{if(sess.date<t)nav(addDays(sess.date,1))};
  }else if(view==='lib'){$('#title').textContent='Exercises';
-  const ed=editing?lib.find(e=>e.id===editing):null;if(formGroup==null)formGroup=ed?ed.group||'misc':'misc';const opt=v=>(ed?ed.type:'w')===v?' selected':'';
-  if(formMark==null)formMark=ed?ed.mark||'':'';
-  a.innerHTML=`<div class="card"><h3>${ed?'Edit exercise':'Add exercise'}</h3><div class="grow"><button type="button" id="gbtn" class="gbtn" aria-label="Group (tap to change)">${gdot(formGroup)}</button><input type="text" id="nn" placeholder="${ed?'Name':'New exercise name'}" value="${esc(ed?ed.name:'')}"></div><select id="nt" style="margin-top:8px"><option value="w"${opt('w')}>Weighted</option><option value="bw"${opt('bw')}>Bodyweight</option><option value="t"${opt('t')}>Timed</option></select>
+  if(formGroup==null)formGroup='misc';if(formMark==null)formMark='';
+  a.innerHTML=`<div class="card" id="addcard"><h3>Add exercise</h3><div class="grow"><button type="button" id="gbtn" class="gbtn" aria-label="Group (tap to change)">${gdot(formGroup)}</button><input type="text" id="nn" placeholder="New exercise name" value=""></div><select id="nt" aria-label="Type"><option value="w">Weighted</option><option value="bw">Bodyweight</option><option value="t">Timed</option></select>
   <div class="flab">Priority</div><div class="seg" id="mseg" role="radiogroup" aria-label="Priority">${[['','None'],['flag','★ Do next'],['avoid','⊘ Avoid']].map(([k,l])=>`<button type="button" role="radio" class="${k}${formMark===k?' on':''}" data-m="${k}" aria-checked="${formMark===k}">${l}</button>`).join('')}</div>
-  <div class="flab">Lasting note <span>shown every day</span></div><textarea id="exnote" rows="3" placeholder="Instructions or cues for this exercise…" aria-label="Lasting note">${esc(ed?ed.note||'':'')}</textarea>
-  <button class="btn full" id="addex">${ed?'Save changes':'Add exercise'}</button>${ed?'<button class="btn sec full" id="edcancel">Cancel</button>':''}</div>`+
-  '<div id="libl">'+lib.map(e=>`<div class="ex lr${e.mark==='avoid'?' avoid':''}" data-id="${esc(e.id)}"><span class="handle" aria-label="Drag to reorder">☰</span><button type="button" class="gcyc" data-g="${esc(e.id)}" aria-label="Change group">${gdot(e.group)}${gmk(e)}</button><span class="name">${esc(e.name)}<small>${typeName[e.type]}</small><span class="nts">${ntsHtml(e,null)}</span></span><button class="ed" data-edit="${esc(e.id)}" aria-label="Edit">✎</button><button class="x" data-del="${esc(e.id)}">🗑</button></div>`).join('')+'</div>';
+  <div class="flab">Lasting note <span>shown every day</span></div><textarea id="exnote" rows="3" placeholder="Instructions or cues for this exercise…" aria-label="Lasting note"></textarea>
+  <button class="btn full" id="addex">Add exercise</button></div>`+
+  '<div id="libl">'+lib.map(libRowHtml).join('')+'</div>';
   $('#mseg').onclick=e=>{const b=e.target.closest('[data-m]');if(!b)return;formMark=b.dataset.m;document.querySelectorAll('#mseg button').forEach(x=>{const on=x.dataset.m===formMark;x.classList.toggle('on',on);x.setAttribute('aria-checked',on)})};
-  setupReorder($('#libl'));
-  $('#addex').onclick=()=>{const n=$('#nn').value.trim(),ty=$('#nt').value;if(!n)return;if(lib.some(e=>e!==ed&&e.name.toLowerCase()===n.toLowerCase()))return toast('Already exists');
-   const nt=($('#exnote').value||'').trim();if(ed){renameEx(ed,n,ty);ed.group=formGroup;ed.note=nt;ed.mark=formMark||''}else lib.push({id:n+'-'+Date.now(),name:n,type:ty,group:formGroup,note:nt,mark:formMark||''});editing=null;formGroup=formMark=null;save();render();toast(ed?'Saved':'Added')};
-  if(ed)$('#edcancel').onclick=()=>{editing=null;formGroup=formMark=null;render()};
   $('#gbtn').onclick=()=>{formGroup=GROUPS[(GROUPS.indexOf(formGroup)+1)%4];$('#gbtn').innerHTML=gdot(formGroup)};
-  // Group circle: cycle + save; swap only this circle (and any matching picker circle) in place.
-  a.querySelectorAll('[data-g]').forEach(b=>{b.addEventListener('pointerdown',e=>e.stopPropagation());b.onclick=e=>{e.preventDefault();e.stopPropagation();
-    const ex=lib.find(x=>x.id===b.dataset.g);if(!ex)return;ex.group=GROUPS[(GROUPS.indexOf(ex.group)+1)%4];save();
-    const dd=b.querySelector('.gdot');if(dd)dd.outerHTML=gdot(ex.group);document.querySelectorAll('[data-add]').forEach(r=>{if(r.dataset.add===ex.id){const d=r.querySelector('.gdot');if(d)d.outerHTML=gdot(ex.group)}})}});
-  a.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{editing=b.dataset.edit;formGroup=formMark=null;render();scrollTo(0,0)});
-  a.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const e=lib.find(x=>x.id===b.dataset.del);if(confirm(`Delete ${e.name}?`)){lib=lib.filter(x=>x!==e);save();render()}});
+  bindFocusProxy($('#nn'));bindFocusProxy($('#exnote'));
+  $('#addex').onclick=addNewEx;
+  bindLibList($('#libl'));
  }else{$('#title').textContent='History';
   a.innerHTML=hist.length?hist.map((s,i)=>`<div class="card"><pre>${esc(buildSummary(s))}</pre><button class="btn sec" data-c="${i}">Copy</button> <button class="btn danger" data-d="${i}">Delete</button></div>`).join(''):'<p class="muted">No workouts yet.</p>';
   a.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>copy(buildSummary(hist[b.dataset.c])));
@@ -307,8 +390,12 @@ function dragMove(e){if(!drag||(e.pointerId!=null&&e.pointerId!==drag.id))return
 document.addEventListener('pointermove',dragMove,{passive:false});
 ['pointerup','pointercancel','touchend','touchcancel'].forEach(t=>document.addEventListener(t,e=>{if(drag&&(e.pointerId==null||e.pointerId===drag.id))endDrag()}));
 window.addEventListener('blur',endDrag);document.addEventListener('visibilitychange',()=>{if(document.hidden)endDrag()});
-function setupReorder(list){
- list.querySelectorAll('.handle').forEach(h=>{
-  h.addEventListener('pointerdown',e=>{if(drag)endDrag();e.preventDefault();const row=h.closest('.lr');drag={row,list,h,id:e.pointerId};row.classList.add('dragging');
-   try{h.setPointerCapture(e.pointerId)}catch(_){}});
-  h.addEventListener('lostpointercapture',e=>{if(drag&&e.pointerId===drag.id)endDrag()})})}
+function bindHandle(h,list){
+ if(!h||h.dataset.bound)return;h.dataset.bound='1';
+ h.addEventListener('pointerdown',e=>{if(drag)endDrag();e.preventDefault();
+  if(openLib){closeLibEd();return}
+  const row=h.closest('#libl > .exblock')||h.closest('.exblock');if(!row)return;
+  drag={row,list,h,id:e.pointerId};row.classList.add('dragging');
+  try{h.setPointerCapture(e.pointerId)}catch(_){}});
+ h.addEventListener('lostpointercapture',e=>{if(drag&&e.pointerId===drag.id)endDrag()})}
+function setupReorder(list){list.querySelectorAll('.handle').forEach(h=>bindHandle(h,list))}
