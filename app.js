@@ -41,7 +41,7 @@ function toast(m){const d=document.createElement('div');d.className='toast';d.te
 const MARKS={flag:'★',avoid:'⊘'},MARKLBL={flag:'Do this next',avoid:'Avoid'};
 const gmk=ex=>ex.mark?`<span class="gmk ${ex.mark}" aria-label="${MARKLBL[ex.mark]}">${MARKS[ex.mark]}</span>`:'';
 const gcell=ex=>`<span class="gcell">${gdot(ex.group)}${gmk(ex)}</span>`;
-const ntsHtml=(ex,it)=>{const l=(ex.note||'').trim(),d=((it&&it.dnote)||'').trim();return (l?`<span class="nt nt-l"><b>Always</b>${esc(l)}</span>`:'')+(d?`<span class="nt nt-d"><b>Today</b>${esc(d)}</span>`:'')};
+const ntsHtml=(ex,it)=>{const l=(ex.note||'').trim(),d=((it&&it.dnote)||'').trim();return (l?`<span class="nt nt-l" aria-label="Lasting note">${esc(l)}</span>`:'')+(d?`<span class="nt nt-d" aria-label="Today's note">${esc(d)}</span>`:'')};
 const rcls=ex=>(ex.mark==='avoid'?' avoid':'')+(ex.mark==='flag'?' flag':'')+(fMatch(ex)?'':' fhid');
 function selBlock(ex,it){return `<div class="exblock${fMatch(ex)?'':' fhid'}" data-block="${it.uid}"><div class="ex sel${rcls(ex).replace(' fhid','')}" data-add="${esc(ex.id)}">${gcell(ex)}<span class="name">${esc(ex.name)}<small><span class="vlink" data-val="${esc(ex.name)}" data-ed="${it.uid}" aria-expanded="false">${shortVals(it)}</span></small><span class="nts">${ntsHtml(ex,it)}</span></span><button class="mark unsel" data-unsel="${it.uid}" aria-label="Remove from session">✓</button></div><div class="exed-wrap"></div></div>`}
 function unsRow(ex){return `<div class="ex${rcls(ex)}" data-add="${esc(ex.id)}">${gcell(ex)}<span class="name">${esc(ex.name)}<small>${typeName[ex.type]}</small><span class="nts">${ntsHtml(ex,null)}</span></span><span class="mark">+</span></div>`}
