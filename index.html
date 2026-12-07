@@ -77,7 +77,20 @@ pre{white-space:pre-wrap;background:#0b0f17;padding:12px;border-radius:12px;font
 #exnote,.exnote{min-height:84px;margin:0 0 4px}.libed{padding-top:8px}
 .dn{margin:10px 0 0}.dn label{display:block;margin:0 2px 5px;color:#86efac;font-size:15px;font-weight:600}.dn label span{font-weight:400;opacity:.75;font-size:13px;margin-left:4px;font-style:italic}
 .dnote{min-height:62px;width:100%;padding:10px 12px;font-size:17px;font-family:inherit;background:#0f2a1b;color:#ecfdf5;border:1px solid #2f6b45;border-radius:12px}
+.gear{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:46px;height:46px;background:none;color:#9ca3af;display:flex;align-items:center;justify-content:center;border-radius:14px}
+.gear:active{background:#1f2937}.gear i{position:absolute;top:9px;right:9px;width:9px;height:9px;border-radius:50%;border:2px solid #0b0f17;background:transparent;display:none}
+.gear[data-s] i{display:block}.gear[data-s=ok] i{background:#22c55e}.gear[data-s=warn] i,.gear[data-s=busy] i{background:#f59e0b}.gear[data-s=err] i{background:#ef4444}.gear[data-s=busy] i{animation:sypulse 1s ease-in-out infinite}
+@keyframes sypulse{50%{opacity:.35}}
+.back{background:none;color:#22c55e;font-size:17px;padding:8px 6px;margin:2px 0 0;min-height:44px}
+.sycard h3{margin:0 0 8px;font-size:17px}.sybadge{display:flex;align-items:center;gap:10px;font-size:20px}.sybadge i{width:12px;height:12px;border-radius:50%;background:#6b7280;flex:none}
+.sybadge[data-s=ok] i{background:#22c55e;box-shadow:0 0 0 4px #22c55e33}.sybadge[data-s=warn] i,.sybadge[data-s=busy] i{background:#f59e0b;box-shadow:0 0 0 4px #f59e0b33}.sybadge[data-s=err] i{background:#ef4444;box-shadow:0 0 0 4px #ef444433}.sybadge[data-s=busy] i{animation:sypulse 1s ease-in-out infinite}
+.sydet{margin:8px 0 14px;line-height:1.4}.syact{display:flex;flex-direction:column;gap:8px}
+.sytoken{width:100%;padding:12px;font-size:17px;background:#0b0f17;color:#e5e7eb;border:1px solid #374151;border-radius:12px;margin:0 0 8px}
+.syerr{color:#fca5a5;font-size:14px;min-height:0;margin:0 0 8px}.syerr:empty{display:none}
+.sylist{margin:0 0 10px;padding-left:20px;line-height:1.45;color:#d1d5db}.sylist li{margin:6px 0}
+button:disabled{opacity:.55}
+header{position:relative}
 </style></head><body>
 <header id="title">Today</header><main id="app"></main>
 <nav><button data-v="log">Log</button><button data-v="lib">Exercises</button><button data-v="hist">History</button></nav>
-<script src="app.js?v=20"></script></body></html>
+<script src="sync.js?v=21"></script><script src="app.js?v=21"></script></body></html>

@@ -19,9 +19,10 @@ function goTo(d){sess=getDay(d);save()}
 function ensureDay(){const t=today();if(lastToday!==t||!sess){lastToday=t;goTo(t);return true}return false}
 var drag=null;
 const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
-const save=()=>{SV('lib',lib);SV('last',last);SV('hist',hist);SV('days',days)};
+let libTomb=LS('libTomb')||{},libMeta=LS('libMeta')||{orderAt:0};
+const save=()=>{SV('lib',lib);SV('last',last);SV('hist',hist);SV('days',days);SV('libTomb',libTomb);SV('libMeta',libMeta)};
 const typeName={w:'Weighted',bw:'Bodyweight',t:'Timed'};
-const GROUPS=['A','B','C','misc'];lib.forEach(e=>{if(!GROUPS.includes(e.group))e.group='misc';if(typeof e.note!=='string')e.note='';if(e.mark!=='flag'&&e.mark!=='avoid')e.mark=''});SV('lib',lib);
+const GROUPS=['A','B','C','misc'];lib.forEach(e=>{if(!GROUPS.includes(e.group))e.group='misc';if(typeof e.note!=='string')e.note='';if(e.mark!=='flag'&&e.mark!=='avoid')e.mark='';if(typeof e.updatedAt!=='number')e.updatedAt=0});SV('lib',lib);
 const gdot=(g,extra='')=>`<span class="gdot g-${g||'misc'}${extra}" aria-label="Group ${g||'misc'}">${g&&g!=='misc'?g:''}</span>`;
 function typeDef(t){return t==='t'?{sets:3,secs:60}:t==='bw'?{sets:3,reps:10,weight:0}:{sets:3,reps:10,weight:25}}
 // Last-used: most recent history entry before the selected date (by name or former names), else most recent overall.
@@ -279,13 +280,13 @@ function bindLibForm(root,ex){
 function saveLibEd(root,ex){
  const n=root.querySelector('.nn').value.trim(),ty=root.querySelector('.nt').value,nt=(root.querySelector('.exnote').value||'').trim();
  if(!n)return;if(lib.some(e=>e!==ex&&e.name.toLowerCase()===n.toLowerCase()))return toast('Already exists');
- renameEx(ex,n,ty);ex.group=root._g;ex.note=nt;ex.mark=root._m||'';save();
+ renameEx(ex,n,ty);ex.group=root._g;ex.note=nt;ex.mark=root._m||'';touchEx(ex);save();
  refreshLibRow(libBlock(ex.id),ex);closeLibEd();toast('Saved')}
 function addNewEx(){
  const n=$('#nn').value.trim(),ty=$('#nt').value;if(!n)return;
  if(lib.some(e=>e.name.toLowerCase()===n.toLowerCase()))return toast('Already exists');
- const ex={id:n+'-'+Date.now(),name:n,type:ty,group:formGroup||'misc',note:($('#exnote').value||'').trim(),mark:formMark||''};
- lib.push(ex);save();
+ const ex={id:n+'-'+Date.now(),name:n,type:ty,group:formGroup||'misc',note:($('#exnote').value||'').trim(),mark:formMark||'',updatedAt:Date.now()};
+ lib.push(ex);markLib();save();
  const list=$('#libl'),block=mountHtml(libRowHtml(ex));list.appendChild(block);bindHandle(block.querySelector('.handle'),list);
  $('#nn').value='';$('#exnote').value='';$('#nt').value='w';formMark='';formGroup='misc';
  $('#gbtn').innerHTML=gdot('misc');document.querySelectorAll('#mseg button').forEach(x=>{const on=x.dataset.m==='';x.classList.toggle('on',on);x.setAttribute('aria-checked',on)});
@@ -300,21 +301,22 @@ function bindLibList(list){
   if(del){e.preventDefault();e.stopPropagation();
    const ex=lib.find(x=>x.id===del.dataset.del);if(!ex||!confirm(`Delete ${ex.name}?`))return;
    const block=libBlock(ex.id);
-   const gone=()=>{lib=lib.filter(x=>x!==ex);save();if(block&&block.isConnected)block.remove()};
+   const gone=()=>{lib=lib.filter(x=>x!==ex);libTomb[ex.id]={...ex,deleted:true,updatedAt:Math.max(Date.now(),(ex.updatedAt||0)+1)};markLib();save();if(block&&block.isConnected)block.remove()};
    if(openLib===ex.id)closeLibEd(gone);else gone();return}
   const gc=e.target.closest('[data-g]');
   if(!gc)return;
   e.preventDefault();e.stopPropagation();
   const ex=lib.find(x=>x.id===gc.dataset.g);if(!ex)return;
-  ex.group=GROUPS[(GROUPS.indexOf(ex.group)+1)%4];save();
+  ex.group=GROUPS[(GROUPS.indexOf(ex.group)+1)%4];touchEx(ex);save();
   gc.innerHTML=gdot(ex.group)+gmk(ex);
   if(openLib===ex.id){const form=libBlock(ex.id)&&libBlock(ex.id).querySelector('.exed');if(form){form._g=ex.group;const b=form.querySelector('.gbtn');if(b)b.innerHTML=gdot(ex.group)}}}
 }
 
 function render(){endDrag();openEd=null;openLib=null;kbReset();kbPadOff();libPadOff();
 
- document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
+ document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===(view==='sync'?'lib':view)));
  const a=$('#app');
+ $('#title').classList.remove('hasgear');
  if(summary){$('#title').textContent='Summary';a.innerHTML=`<div class="card"><pre id="sum">${esc(summary)}</pre>
  <button class="btn full" id="copy">Copy</button>${navigator.share?'<button class="btn sec full" id="share">Share…</button>':''}
  <button class="btn sec full" id="done">Done</button><button class="btn sec full" id="back">← Back (edit workout)</button></div>`;
@@ -337,7 +339,8 @@ function render(){endDrag();openEd=null;openLib=null;kbReset();kbPadOff();libPad
   $('#chips').onclick=e=>{const b=e.target.closest('.chip');if(!b||b.dataset.f===logFilter)return;logFilter=b.dataset.f;document.querySelectorAll('#chips .chip').forEach(c=>{const on=c.dataset.f===logFilter;c.classList.toggle('on',on);c.setAttribute('aria-pressed',on)});applyFilter(true)};
   const nav=d=>{if(document.activeElement)document.activeElement.blur();goTo(d);render();scrollTo(0,0)};
   $('#dprev').onclick=()=>{if(sess.date>minD)nav(addDays(sess.date,-1))};$('#dnext').onclick=()=>{if(sess.date<t)nav(addDays(sess.date,1))};
- }else if(view==='lib'){$('#title').textContent='Exercises';
+ }else if(view==='sync'){$('#title').textContent='Sync';a.innerHTML=syncHtml();bindSync()
+ }else if(view==='lib'){$('#title').innerHTML='Exercises<button type="button" id="gear" class="gear" aria-label="Sync settings">'+GEAR+'<i></i></button>';$('#title').classList.add('hasgear');gearState();$('#gear').onclick=()=>{view='sync';render();scrollTo(0,0)};
   if(formGroup==null)formGroup='misc';if(formMark==null)formMark='';
   a.innerHTML=`<div class="card" id="addcard"><h3>Add exercise</h3><div class="grow"><button type="button" id="gbtn" class="gbtn" aria-label="Group (tap to change)">${gdot(formGroup)}</button><input type="text" id="nn" placeholder="New exercise name" value=""></div><select id="nt" aria-label="Type"><option value="w">Weighted</option><option value="bw">Bodyweight</option><option value="t">Timed</option></select>
   <div class="flab">Priority</div><div class="seg" id="mseg" role="radiogroup" aria-label="Priority">${[['','None'],['flag','★ Do next'],['avoid','⊘ Avoid']].map(([k,l])=>`<button type="button" role="radio" class="${k}${formMark===k?' on':''}" data-m="${k}" aria-checked="${formMark===k}">${l}</button>`).join('')}</div>
@@ -352,14 +355,14 @@ function render(){endDrag();openEd=null;openLib=null;kbReset();kbPadOff();libPad
  }else{$('#title').textContent='History';
   a.innerHTML=hist.length?hist.map((s,i)=>`<div class="card"><pre>${esc(buildSummary(s))}</pre><button class="btn sec" data-c="${i}">Copy</button> <button class="btn danger" data-d="${i}">Delete</button></div>`).join(''):'<p class="muted">No workouts yet.</p>';
   a.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>copy(buildSummary(hist[b.dataset.c])));
-  a.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{if(confirm('Delete this workout?')){hist.splice(+b.dataset.d,1);save();render()}});
+  a.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{if(confirm('Delete this workout?')){const gone=hist.splice(+b.dataset.d,1)[0];if(gone)markHist(gone.day);save();render()}});
  }}
 function snapshot(){if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();
  return {id:'d-'+sess.date,day:sess.date,date:toD(sess.date).getTime(),items:sess.items.map(({uid,...x})=>({...x})),notes:sess.notes}}
 function finish(){const s=snapshot();summary=buildSummary(s);save();window.scrollTo(0,0);render()}
 // Save to history only when committed (Copy/Share/Done). Upsert by session id => no duplicates if he goes Back and finishes again.
 function commit(){const s=snapshot();const newer=hist.some(h=>h.day>s.day);if(!newer)s.items.forEach(({name,type,dnote,...v})=>last[name]=v);
- const i=hist.findIndex(h=>h.day===s.day);if(i>=0)hist[i]=s;else hist.unshift(s);hist.sort((a,b)=>a.day<b.day?1:a.day>b.day?-1:0);summary=buildSummary(s);save()}
+ const i=hist.findIndex(h=>h.day===s.day);if(i>=0)hist[i]=s;else hist.unshift(s);hist.sort((a,b)=>a.day<b.day?1:a.day>b.day?-1:0);summary=buildSummary(s);markHist(s.day);save()}
 function copy(t){(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast('Copied')).catch(()=>{const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();toast('Copied')})}
 // Rename/retype: keeps last-used values (moved to the new name; former names remembered for history lookups).
 // Past history entries are untouched; per-date sessions (working copies) follow the new name/type.
@@ -367,17 +370,139 @@ function renameEx(ex,n,ty){const old=ex.name;
  if(n!==old){if(last[old]&&!last[n])last[n]=last[old];delete last[old];ex.aliases=[...new Set([...(ex.aliases||[]),old])].filter(x=>x!==n)}
  Object.values(days).forEach(d=>{d.items.forEach(i=>{if(i.name===old){i.name=n;if(i.type!==ty){Object.assign(i,{...typeDef(ty),...i,type:ty})}}})});
  ex.name=n;ex.type=ty}
+// ---- GitHub sync (see sync.js). Library = two-way; finished workouts = one-way (app -> repo). Offline-first.
+const GEAR='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
+const SY_GAP=+localStorage.getItem('syGap')||15000; // min ms between focus/visibility pulls
+let sy=LS('sync')||{},syState=sy.token?'idle':'off',syErr='',syRun=false,syTimer=0,syFails=0,syChecked=0,libRev=0,uiStale=false;
+const syncSave=()=>SV('sync',sy);
+const touchEx=ex=>{ex.updatedAt=Math.max(Date.now(),(ex.updatedAt||0)+1);markLib()};
+function markLib(){libRev++;if(!sy.token)return;sy.dirtyLib=true;syncSave();syncSoon(2000)}
+function markHist(day){if(!sy.token)return;sy.dirtyHist=sy.dirtyHist||{};sy.dirtyHist[day]=(sy.dirtyHist[day]||0)+1;syncSave();syncSoon(1500)}
+function snapLib(){const items={};
+ Object.values(libTomb).forEach(t=>{items[t.id]={...t,deleted:true}});
+ lib.forEach(e=>{items[e.id]={id:e.id,name:e.name,type:e.type,group:e.group,note:e.note||'',mark:e.mark||'',aliases:e.aliases||[],updatedAt:e.updatedAt||0}});
+ return {version:1,order:lib.map(e=>e.id),orderAt:libMeta.orderAt||0,items}}
+const visNow=()=>WLSync.visSig(snapLib());
+function applyLib(m){let changed=false;const byId=new Map(lib.map(e=>[e.id,e]));const out=[];
+ libTomb={};
+ for(const id of m.order){const r=m.items[id];let ex=byId.get(id);
+  if(!ex){ex={id:r.id,name:r.name,type:r.type,group:r.group,note:r.note,mark:r.mark,updatedAt:r.updatedAt};if(r.aliases&&r.aliases.length)ex.aliases=r.aliases}
+  else if((ex.updatedAt||0)!==r.updatedAt||ex.name!==r.name||ex.type!==r.type||ex.group!==r.group||(ex.note||'')!==r.note||(ex.mark||'')!==r.mark){
+   if(ex.name!==r.name||ex.type!==r.type)renameEx(ex,r.name,r.type);
+   ex.group=r.group;ex.note=r.note;ex.mark=r.mark;ex.updatedAt=r.updatedAt}
+  if(r.aliases&&r.aliases.length)ex.aliases=[...new Set([...(ex.aliases||[]),...r.aliases])].filter(x=>x!==ex.name);
+  out.push(ex)}
+ Object.values(m.items).forEach(r=>{if(r.deleted)libTomb[r.id]={...r}});
+ lib=out;libMeta.orderAt=m.orderAt||0;save()}
+const httpErr=r=>{const e=new Error('HTTP '+r.status);e.status=r.status;return e};
+async function syncLibOnce(gh){
+ for(let n=0;n<6;n++){
+  const rev0=libRev;
+  const r=await gh.getFile('library.json',sy.etag&&!sy.dirtyLib&&!sy.first?sy.etag:null);
+  if(r.status===304)return false;
+  const remote=r.status===200?WLSync.parseLib(r.text):null;
+  const local=snapLib(),vis0=WLSync.visSig(local);
+  const merged=WLSync.mergeLib(local,remote,{first:!!sy.first,now:Date.now()});
+  const msig=WLSync.sigLib(merged);
+  if(msig!==WLSync.sigLib(local))applyLib(merged);
+  if(!remote||msig!==WLSync.sigLib(remote)){
+   const pr=await gh.putFile('library.json',WLSync.serializeLib(merged),r.sha,'App: update library');
+   if(pr.status===409||pr.status===422)continue;
+   sy.etag=null}
+  else sy.etag=r.etag||sy.etag;
+  sy.first=false;if(libRev===rev0)sy.dirtyLib=false;syncSave();
+  return WLSync.visSig(snapLib())!==vis0}
+ throw new Error('conflict')}
+async function pushHist(gh){
+ const days0=Object.keys(sy.dirtyHist||{});if(!days0.length)return;
+ const remote=await gh.listDir('history');sy.histSig=sy.histSig||{};
+ for(const day of days0){const v=sy.dirtyHist[day],e=hist.find(h=>h.day===day),file=day+'.json',path='history/'+file;
+  if(e){const body=JSON.stringify({day:e.day,date:e.date,notes:e.notes||'',items:e.items,summary:buildSummary(e)},null,2)+'\n',sig=WLSync.hashStr(body);
+   if(!(sy.histSig[day]===sig&&remote[file])){
+    let sha=remote[file],res;
+    for(let n=0;n<3;n++){res=await gh.putFile(path,body,sha,'App: workout '+day);if(res.ok)break;const f=await gh.getFile(path);sha=f.status===200?f.sha:undefined}
+    if(!res.ok)throw new Error('conflict');
+    sy.histSig[day]=sig}}
+  else if(remote[file]){let sha=remote[file];for(let n=0;n<3;n++){const res=await gh.delFile(path,sha,'App: delete workout '+day);if(res.ok||res.status===404)break;const f=await gh.getFile(path);if(f.status!==200)break;sha=f.sha}delete sy.histSig[day]}
+  else delete sy.histSig[day];
+  if(sy.dirtyHist[day]===v)delete sy.dirtyHist[day];syncSave()}}
+function syncSoon(ms){clearTimeout(syTimer);if(!sy.token)return;syTimer=setTimeout(syncCycle,ms)}
+async function syncCycle(){
+ if(!sy.token)return;if(syRun)return void(syTimer=setTimeout(syncCycle,800));
+ syRun=true;syChecked=Date.now();setSy('busy');let changed=false;
+ try{const gh=WLSync.client(sy.token,sy.repo||WLSync.REPO);
+  if(sy.first)for(const h of hist){sy.dirtyHist=sy.dirtyHist||{};sy.dirtyHist[h.day]=sy.dirtyHist[h.day]||1}
+  changed=await syncLibOnce(gh);
+  await pushHist(gh);
+  sy.last=Date.now();syFails=0;syErr='';syncSave();setSy('ok')}
+ catch(e){
+  if(e.offline||e.status===0){setSy('offline')}
+  else if(e.auth){syErr=e.status===401?'GitHub rejected the token. It may have expired or been revoked.':'The token does not have access to workout-data (needs Contents: read and write).';setSy('err')}
+  else if(e.status===404){syErr='Repository workout-data was not found for this token.';setSy('err')}
+  else if(e.rate){syErr='GitHub rate limit reached. Will retry.';setSy('err')}
+  else{syErr='Sync problem: '+(e.message||'unknown')+'. Will retry.';setSy('err')}
+  if(!e.auth&&e.status!==404){syFails++;syTimer=setTimeout(syncCycle,Math.min(300000,15000*Math.pow(2,syFails-1)))}}
+ finally{syRun=false}
+ if(changed)refreshUI();
+ else if(sy.token&&(sy.dirtyLib||Object.keys(sy.dirtyHist||{}).length)&&syState==='ok')syncSoon(1500)}
+// Re-render only when something visible changed, and never under an open editor, a drag, a focused field or the keyboard.
+function uiBusy(){return !!(openEd||openLib||drag||isFld(document.activeElement)||kbUp()||document.querySelector('.exed.opening,.exed.closing'))}
+function refreshUI(){if(summary)return;if(uiBusy()){uiStale=true;return}uiStale=false;
+ if(view==='lib'){const l=$('#libl');if(l){l.innerHTML=lib.map(libRowHtml).join('');bindLibList(l)}}
+ else if(view==='log')render();
+ else if(view==='sync')updSync()}
+setInterval(()=>{if(uiStale)refreshUI()},1200);
+function ago(t){if(!t)return 'never';const s=Math.round((Date.now()-t)/1000);if(s<45)return 'just now';if(s<3600)return Math.round(s/60)+' min ago';
+ const d=new Date(t),sameDay=ymd(d)===today();return (sameDay?'today':pretty(ymd(d)))+' at '+d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}
+const pendingN=()=>(sy.dirtyLib?1:0)+Object.keys(sy.dirtyHist||{}).length;
+function setSy(s){syState=s;gearState();updSync()}
+function gearState(){const g=$('#gear');if(!g)return;const c=!sy.token?'':syState==='err'?'err':(syState==='offline'||pendingN()&&syState!=='busy')?'warn':syState==='busy'?'busy':'ok';g.dataset.s=c}
+function syncStatusText(){
+ if(!sy.token)return ['off','Not connected','Paste a GitHub token to share your exercises with Coach.'];
+ const p=pendingN();const waiting=p?` · ${p} waiting to upload`:'';
+ if(syState==='busy')return ['busy','Syncing…','Last synced '+ago(sy.last)];
+ if(syState==='err')return ['err','Needs attention',syErr||'Sync failed.'];
+ if(syState==='offline')return ['warn','Offline','Changes are saved on this phone and will upload when you are back online'+waiting+'. Last synced '+ago(sy.last)+'.'];
+ return [p?'warn':'ok',p?'Waiting to sync':'Up to date','Last synced '+ago(sy.last)+waiting]}
+function syncHtml(){const [c,t,d]=syncStatusText();const on=!!sy.token;
+ return `<button type="button" class="back" id="syback">‹ Exercises</button>
+ <div class="card sycard"><div class="sybadge" id="sybadge" data-s="${c}"><i></i><b>${esc(t)}</b></div><p class="muted sydet" id="sydet">${esc(d)}</p>
+ ${on?`<div class="syact"><button class="btn full" id="synow">Sync now</button><button class="btn sec full" id="sydis">Disconnect</button></div>`:
+ `<label class="flab" for="sytoken">GitHub token</label><input type="password" id="sytoken" class="sytoken" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="github_pat_…" aria-label="GitHub token"><div class="syerr" id="syerr" role="alert"></div><button class="btn full" id="syconn">Connect</button>`}</div>
+ <div class="card sycard"><h3>What is shared</h3><ul class="sylist"><li><b>Exercises</b> are shared both ways with Coach: names, types, groups, order, notes and priority, plus adding and deleting.</li><li><b>Finished workouts</b> are uploaded when you Copy, Share or tap Done. Coach can read them.</li><li>Your Log, day notes and anything unfinished stay on this phone.</li></ul>
+ <p class="muted">Your token is stored only on this device. It needs access to the <b>workout-data</b> repository only (Contents: read and write).</p></div>`}
+function updSync(){if(view!=='sync')return;const b=$('#sybadge');if(!b)return;const [c,t,d]=syncStatusText();b.dataset.s=c;b.querySelector('b').textContent=t;$('#sydet').textContent=d;
+ const n=$('#synow');if(n)n.disabled=syState==='busy'}
+function bindSync(){
+ $('#syback').onclick=()=>{view='lib';render();scrollTo(0,0)};
+ const n=$('#synow');if(n){n.onclick=()=>{syFails=0;clearTimeout(syTimer);syncCycle()};n.disabled=syState==='busy'}
+ const d=$('#sydis');if(d)d.onclick=()=>{if(!confirm('Disconnect from GitHub? Your exercises stay on this phone.'))return;
+  clearTimeout(syTimer);sy={};syState='off';syErr='';syncSave();render()};
+ const c=$('#syconn');if(c){const t=$('#sytoken');bindFocusProxy(t);
+  c.onclick=async()=>{const tok=t.value.trim(),er=$('#syerr');er.textContent='';if(!tok){er.textContent='Paste your token first.';return}
+   c.disabled=true;c.textContent='Connecting…';
+   try{await WLSync.client(tok,WLSync.REPO).check();
+    sy={token:tok,repo:WLSync.REPO,first:true,dirtyLib:true,dirtyHist:{},histSig:{},last:0,etag:null};syncSave();libRev++;syState='idle';syErr='';
+    await syncCycle();render()}
+   catch(e){er.textContent=e.offline?'You appear to be offline.':e.status===401?'GitHub rejected that token.':e.status===404||e.status===403?'That token cannot see the workout-data repository. Check its repository access and Contents permission.':'Could not connect: '+(e.message||'error');
+    c.disabled=false;c.textContent='Connect'}}}}
+function syncBoot(){
+ window.addEventListener('online',()=>{if(!sy.token)return;syFails=0;syncSoon(500)});
+ const poke=()=>{if(sy.token&&document.visibilityState==='visible'&&Date.now()-syChecked>SY_GAP)syncSoon(300)};
+ document.addEventListener('visibilitychange',poke);window.addEventListener('focus',poke);
+ if(sy.token)syncSoon(400)}
 function checkDay(){if(ensureDay())render()}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!summary&&!drag)checkDay()});
 window.addEventListener('focus',()=>{if(!summary&&!drag)checkDay()});
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{summary=null;editing=null;formGroup=formMark=null;view=b.dataset.v;render()});
-ensureDay();render();
+ensureDay();render();syncBoot();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js',{scope:'./'});
 
 // ---- Reordering. The dragged row is NEVER detached/re-inserted (that drops iOS pointer capture);
 // only its siblings are moved around it. Cleanup always runs (up/cancel/lostcapture/touchend/blur/hidden/render).
 document.addEventListener('touchmove',e=>{if(drag&&e.cancelable)e.preventDefault()},{passive:false});
-function syncLibFromDom(list){const ids=[...list.children].map(n=>n.dataset.id);lib=ids.map(id=>lib.find(e=>e.id===id)).filter(Boolean);save()}
+function syncLibFromDom(list){const before=lib.map(e=>e.id).join('\n');const ids=[...list.children].map(n=>n.dataset.id);lib=ids.map(id=>lib.find(e=>e.id===id)).filter(Boolean);
+ if(lib.map(e=>e.id).join('\n')!==before){libMeta.orderAt=Date.now();markLib()}save()}
 function endDrag(){if(!drag)return;const d=drag;drag=null;
  try{d.h.releasePointerCapture&&d.h.hasPointerCapture&&d.h.hasPointerCapture(d.id)&&d.h.releasePointerCapture(d.id)}catch(_){}
  d.row.classList.remove('dragging');d.row.style.transform='';if(d.list.isConnected)syncLibFromDom(d.list)}
