@@ -52,7 +52,33 @@ pre{white-space:pre-wrap;background:#0b0f17;padding:12px;border-radius:12px;font
 .lr .gdot{margin-right:8px}
 .gcyc{background:none;border:0;padding:0;width:48px;height:48px;min-width:48px;display:flex;align-items:center;justify-content:center;touch-action:manipulation}.gcyc .gdot{margin:0}
 #kbproxy{position:fixed;top:calc(env(safe-area-inset-top) + 76px);left:12px;width:48px;height:32px;opacity:0;font-size:16px;line-height:1;border:0;padding:0;margin:0;background:none;color:transparent;caret-color:transparent;pointer-events:none;z-index:-1}.kbpad body{padding-bottom:calc(120px + var(--kbx,300px) + env(safe-area-inset-bottom))}
+.ex .name{min-width:0}
+.gcell{position:relative;flex:0 0 28px;width:28px;height:28px;margin-right:12px;display:inline-block}.gcell .gdot{margin:0}
+.gmk{position:absolute;top:-9px;left:-9px;font-size:16px;line-height:1;pointer-events:none;filter:drop-shadow(0 0 2px #000)}
+.gmk.flag{color:#fbbf24}.gmk.avoid{color:#f87171;font-weight:700}
+.gcyc{position:relative}.gcyc .gmk{top:5px;left:5px}
+.ex.avoid .gcell .gdot,.ex.avoid .gcyc .gdot,.ex.avoid .name{opacity:.5}
+.ex.avoid .name small{opacity:1}
+.nts{display:block}.nts:empty{display:none}
+.nt{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:13px;line-height:1.35;margin-top:4px;word-break:break-word;white-space:pre-line}
+.nt b{font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;margin-right:6px;padding:1px 6px;border-radius:6px;vertical-align:1px;white-space:nowrap}
+.nt-l{color:#bfd4f6;border-left:2px solid #60a5fa;padding-left:8px}.nt-l b{background:#1e3a8a;color:#dbeafe}
+.nt-d{color:#d1fae5;font-style:italic;background:#22c55e22;border-radius:8px;padding:3px 8px;max-height:3.6em;transition:max-height .2s ease,opacity .2s ease,margin .2s ease,padding .2s ease}.nt-d b{background:#14532d;color:#bbf7d0;font-style:normal}
+.exblock.open .nt-d{max-height:0;opacity:0;margin-top:0;padding-top:0;padding-bottom:0}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 8px}
+.chip{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;background:#111827;color:#cbd5e1;font-size:16px;font-weight:600;border-radius:999px;box-shadow:inset 0 0 0 1px #1f2937;transition:background .15s,color .15s,box-shadow .15s;-webkit-tap-highlight-color:transparent}
+.chip.on{background:#22c55e;color:#04120a;box-shadow:none}
+.chip .cd{width:10px;height:10px;border-radius:50%;margin-right:7px;display:inline-block;box-shadow:0 0 0 1px #0008}
+.fhid{display:none!important}.fanim{overflow:hidden;min-height:0!important}
+.fempty{max-height:0;opacity:0;overflow:hidden;color:#9ca3af;text-align:center;transition:max-height .2s ease,opacity .2s ease,padding .2s ease;padding:0 12px}.fempty.on{max-height:90px;opacity:1;padding:18px 12px}
+.flab{margin:14px 2px 6px;color:#9ca3af;font-size:15px;font-weight:600}.flab span{font-weight:400;opacity:.8;margin-left:4px;font-size:13px}
+.seg{display:flex;background:#0b0f17;border:1px solid #374151;border-radius:12px;padding:3px;gap:3px}
+.seg button{flex:1;min-height:46px;background:none;color:#cbd5e1;font-size:16px;font-weight:600;border-radius:9px;padding:0 6px;transition:background .15s,color .15s}
+.seg button.on{background:#1f2937;color:#fff}.seg button.flag.on{background:#78350f;color:#fde68a}.seg button.avoid.on{background:#7f1d1d;color:#fecaca}
+#exnote{min-height:84px;margin:0 0 4px}
+.dn{margin:10px 0 0}.dn label{display:block;margin:0 2px 5px;color:#86efac;font-size:15px;font-weight:600}.dn label span{font-weight:400;opacity:.75;font-size:13px;margin-left:4px;font-style:italic}
+.dnote{min-height:62px;width:100%;padding:10px 12px;font-size:17px;font-family:inherit;background:#0f2a1b;color:#ecfdf5;border:1px solid #2f6b45;border-radius:12px}
 </style></head><body>
 <header id="title">Today</header><main id="app"></main>
 <nav><button data-v="log">Log</button><button data-v="lib">Exercises</button><button data-v="hist">History</button></nav>
-<script src="app.js?v=17"></script></body></html>
+<script src="app.js?v=18"></script></body></html>
